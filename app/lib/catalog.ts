@@ -37,3 +37,11 @@ export function byGenre(items: MediaItem[], ...terms: string[]): MediaItem[] {
     m.genres.some((g) => terms.some((t) => g.toLowerCase().includes(t)))
   );
 }
+
+export function genreToSlug(genre: string): string {
+  return genre.toLowerCase().replace(/\s+/g, "-");
+}
+
+export function slugToTerm(slug: string): string {
+  return slug.replace(/-/g, " ");
+}

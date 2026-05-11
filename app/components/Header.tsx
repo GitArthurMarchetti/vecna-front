@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { genreToSlug } from "@/app/lib/catalog";
 
 const NAV_LINKS = [
   { label: "Home",   href: "/"       },
@@ -11,14 +12,7 @@ const NAV_LINKS = [
   { label: "Games",  href: "/games"  },
 ];
 
-const GENRES = [
-  "Action", "Adventure", "Animation", "Comedy", "Crime",
-  "Documentary", "Drama", "Fantasy", "Horror", "Mystery",
-  "Romance", "Sci-Fi", "Thriller", "Western",
-  "RPG", "Strategy", "Sports", "Puzzle", "Simulation", "Fighting",
-];
-
-export default function Header() {
+export default function Header({ genres }: { genres: string[] }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
   const [genreOpen, setGenreOpen] = useState(false);
@@ -103,10 +97,12 @@ export default function Header() {
               genreOpen ? "opacity-100 scale-100 pointer-events-auto" : "opacity-0 scale-95 pointer-events-none"
             }`}>
               <p className="w-full text-[10px] uppercase tracking-widest text-zinc-600 mb-1">Genres</p>
-              {GENRES.map((g) => (
-                <button key={g} className="text-xs text-zinc-400 hover:text-white border border-zinc-700 hover:border-violet-500 rounded-full px-3 py-1 transition-all duration-150">
+              {genres.map((g) => (
+                <Link key={g} href={`/genre/${genreToSlug(g)}`}
+                  onClick={() => setGenreOpen(false)}
+                  className="text-xs text-zinc-400 hover:text-white border border-zinc-700 hover:border-violet-500 rounded-full px-3 py-1 transition-all duration-150">
                   {g}
-                </button>
+                </Link>
               ))}
             </div>
           </div>
@@ -185,11 +181,11 @@ export default function Header() {
         <div className="mb-10">
           <p className="text-[10px] uppercase tracking-widest text-zinc-600 mb-3">Genres</p>
           <div className="flex flex-wrap gap-2">
-            {GENRES.map((g) => (
-              <button key={g} onClick={closeMobileMenu}
+            {genres.map((g) => (
+              <Link key={g} href={`/genre/${genreToSlug(g)}`} onClick={closeMobileMenu}
                 className="text-xs text-zinc-400 hover:text-white border border-zinc-700 hover:border-violet-500 rounded-full px-3 py-1.5 transition-all duration-150">
                 {g}
-              </button>
+              </Link>
             ))}
           </div>
         </div>

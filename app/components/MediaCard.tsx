@@ -3,23 +3,103 @@
 import { type MediaItem } from "@/app/lib/api";
 import { useSession } from "@/app/lib/session-context";
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 function fallbackGradient(title: string | null | undefined): string {
   const hue = (title ?? "").split("").reduce((acc, c) => acc + c.charCodeAt(0), 0) % 360;
   return `linear-gradient(160deg, hsl(${hue},40%,14%) 0%, #000 100%)`;
 }
 
-export default function MediaCard({ item }: { item: MediaItem }) {
-  const { isFavorited, toggleFavorite } = useSession();
-  const [imgError, setImgError] = useState(false);
-  const favorited = isFavorited(item.id);
+function StarRating({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [hover, setHover] = useState(0);
+  return (
+    <div className="flex gap-0.5">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          onClick={(e) => { e.stopPropagation(); onChange(n === value ? 0 : n); }}
+          onMouseEnter={() => setHover(n)}
+          onMouseLeave={() => setHover(0)}
+          className="text-lg leading-none"
+        >
+          <span className={(hover || value) >= n ? "text-violet-400" : "text-zinc-600"}>★</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ─── Expanded card ────────────────────────────────────────────────────────────
+
+const EXPAND_W   = 1.45;   // wider than original
+const OPEN_MS    = 220;    // enter transition duration
+const CLOSE_MS   = 180;    // exit transition duration
+const OPEN_EASE  = "cubic-bezier(0.2, 0, 0, 1)";
+const CLOSE_EASE = "cubic-bezier(0.4, 0, 1, 1)";
+
+type ExpandedProps = {
+  item: MediaItem;
+  rect: DOMRect;
+  exiting: boolean;
+  imgError: boolean;
+  setImgError: (v: boolean) => void;
+  favorited: boolean;
+  onToggleFavorite: () => void;
+  onEnter: () => void;
+  onLeave: () => void;
+};
+
+function ExpandedCard({
+  item, rect, exiting,
+  imgError, setImgError,
+  favorited, onToggleFavorite,
+  onEnter, onLeave,
+}: ExpandedProps) {
+  const [entered, setEntered] = useState(false);
+  const [userRating, setUserRating] = useState(0);
+
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setEntered(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  const active     = entered && !exiting;
+  const expandedW  = Math.round(rect.width * EXPAND_W);
+  const imgH       = Math.round(rect.height * 0.58);
+  const vpW        = typeof window !== "undefined" ? window.innerWidth  : 1200;
+  const vpH        = typeof window !== "undefined" ? window.innerHeight : 800;
+  const rawL       = rect.left - (expandedW - rect.width) / 2;
+  const left       = Math.min(Math.max(rawL, 8), vpW - expandedW - 8);
+  const top        = Math.min(Math.max(rect.top - 12, 8), vpH - imgH - 160);
 
   return (
-    <div className="group relative flex-shrink-0 cursor-pointer w-28 sm:w-32 md:w-36 lg:w-40">
+    <div
+      onMouseEnter={onEnter}
+      onMouseLeave={onLeave}
+      style={{
+        position:      "fixed",
+        left,
+        top,
+        width:         expandedW,
+        zIndex:        1000,
+        transformOrigin: "top center",
+        opacity:       active ? 1 : 0,
+        transform:     active ? "scale(1) translateY(0px)" : "scale(0.96) translateY(5px)",
+        transition:    active
+          ? `opacity ${OPEN_MS}ms ease, transform ${OPEN_MS}ms ${OPEN_EASE}`
+          : `opacity ${CLOSE_MS}ms ease, transform ${CLOSE_MS}ms ${CLOSE_EASE}`,
+        pointerEvents: exiting ? "none" : "auto",
+      }}
+      className="rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shadow-2xl shadow-black"
+    >
+      {/* Image — shorter than original card */}
       <div
-        className="relative w-full rounded-xl overflow-hidden mb-2 transition-transform duration-300 group-hover:scale-105 h-40 sm:h-44 md:h-52 lg:h-60"
-        style={!item.posterUrl || imgError ? { background: fallbackGradient(item.title) } : undefined}
+        className="relative w-full"
+        style={{
+          height: imgH,
+          background: !item.posterUrl || imgError ? fallbackGradient(item.title) : undefined,
+        }}
       >
         {item.posterUrl && !imgError && (
           <Image
@@ -27,62 +107,199 @@ export default function MediaCard({ item }: { item: MediaItem }) {
             alt={item.title}
             fill
             unoptimized
-            className="object-cover object-center"
+            className="object-cover object-top"
             onError={() => setImgError(true)}
           />
         )}
-
-        {/* Hover overlay */}
-        <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors duration-300" />
-
-        {/* Favorite button */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleFavorite(item);
-          }}
-          aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
-          className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200
-            w-7 h-7 rounded-full bg-black/50 backdrop-blur-sm flex items-center justify-center
-            hover:scale-110 active:scale-95 transition-transform"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="13"
-            height="13"
-            viewBox="0 0 24 24"
-            fill={favorited ? "#a78bfa" : "none"}
-            stroke={favorited ? "#a78bfa" : "white"}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-          </svg>
-        </button>
-
-        {/* Add to session button */}
-        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-          <div className="w-9 h-9 rounded-full bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
-              fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          </div>
-        </div>
-
+        <div className="absolute inset-0 bg-gradient-to-t from-zinc-900 via-transparent to-transparent" />
         {item.rating && (
-          <span className="absolute top-2 right-2 text-[10px] sm:text-[11px] font-semibold text-violet-400 drop-shadow">
+          <span className="absolute top-2 right-2 text-xs font-semibold text-violet-400 drop-shadow">
             ★ {item.rating.toFixed(1)}
           </span>
         )}
       </div>
 
-      <p className="font-medium text-white truncate leading-tight text-xs sm:text-sm">{item.title}</p>
-      <p className="text-zinc-600 mt-0.5 text-[10px] sm:text-xs">
-        {item.genres[0]}{item.releaseYear ? ` · ${item.releaseYear}` : ""}
-      </p>
+      {/* Info */}
+      <div className="px-4 pt-3 pb-4 space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <p className="font-bold text-white text-sm leading-snug">{item.title}</p>
+          {item.releaseYear && (
+            <span className="text-[11px] text-zinc-500 shrink-0 mt-0.5">{item.releaseYear}</span>
+          )}
+        </div>
+
+        {item.genres.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {item.genres.slice(0, 3).map((g) => (
+              <span key={g} className="text-[10px] text-zinc-500 border border-zinc-700/60 rounded-full px-2 py-0.5">
+                {g}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {item.summary ? (
+          <p className="text-zinc-400 text-xs leading-relaxed line-clamp-3">{item.summary}</p>
+        ) : (
+          <p className="text-zinc-600 text-xs italic">No description available.</p>
+        )}
+
+        <div className="flex items-center justify-between pt-1">
+          <button
+            onClick={(e) => { e.stopPropagation(); onToggleFavorite(); }}
+            className="flex items-center gap-1.5 text-xs transition-colors duration-150"
+            style={{ color: favorited ? "#a78bfa" : "#71717a" }}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
+              fill={favorited ? "#a78bfa" : "none"}
+              stroke={favorited ? "#a78bfa" : "#71717a"}
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+            </svg>
+            {favorited ? "Saved" : "Save"}
+          </button>
+          <StarRating value={userRating} onChange={setUserRating} />
+        </div>
+      </div>
     </div>
+  );
+}
+
+// ─── Card in the catalog row ──────────────────────────────────────────────────
+
+export default function MediaCard({ item }: { item: MediaItem }) {
+  const { isFavorited, toggleFavorite } = useSession();
+  const [imgError, setImgError] = useState(false);
+  const [open, setOpen]         = useState(false);   // portal mounted
+  const [exiting, setExiting]   = useState(false);   // playing close animation
+  const [cardRect, setCardRect] = useState<DOMRect | null>(null);
+  const cardRef                 = useRef<HTMLDivElement>(null);
+  const openTimer               = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimer              = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exitTimer               = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const favorited               = isFavorited(item.id);
+
+  // Close on page scroll (fixed card would drift)
+  useEffect(() => {
+    if (!open) return;
+    const handler = () => closeNow();
+    window.addEventListener("scroll", handler, { passive: true });
+    return () => window.removeEventListener("scroll", handler);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function clearAll() {
+    if (openTimer.current)  clearTimeout(openTimer.current);
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    if (exitTimer.current)  clearTimeout(exitTimer.current);
+  }
+
+  // Start closing: play exit animation, then unmount
+  function startClose() {
+    clearAll();
+    setExiting(true);
+    exitTimer.current = setTimeout(() => {
+      setOpen(false);
+      setExiting(false);
+    }, CLOSE_MS + 20);
+  }
+
+  function closeNow() {
+    clearAll();
+    setOpen(false);
+    setExiting(false);
+  }
+
+  function onCardEnter() {
+    clearAll();
+    if (!open) {
+      // Intentional delay — avoids flicker during fast mouse sweeps
+      openTimer.current = setTimeout(() => {
+        if (!cardRef.current) return;
+        setCardRect(cardRef.current.getBoundingClientRect());
+        setExiting(false);
+        setOpen(true);
+      }, 220);
+    }
+  }
+
+  function onCardLeave() {
+    clearAll();
+    // Small grace period so mouse can reach the expanded card
+    closeTimer.current = setTimeout(startClose, 80);
+  }
+
+  // Original card is invisible while expanded card is shown (keeps its space)
+  const cardVisible = !open || exiting;
+
+  return (
+    <>
+      <div
+        ref={cardRef}
+        onMouseEnter={onCardEnter}
+        onMouseLeave={onCardLeave}
+        style={{
+          opacity:    cardVisible ? 1 : 0,
+          transition: cardVisible
+            ? `opacity ${CLOSE_MS}ms ease`
+            : `opacity ${OPEN_MS}ms ease`,
+        }}
+        className="relative flex-shrink-0 cursor-pointer w-32 sm:w-40 md:w-48 lg:w-56"
+      >
+        <div
+          className="relative w-full rounded-xl overflow-hidden h-48 sm:h-56 md:h-72 lg:h-80"
+          style={!item.posterUrl || imgError ? { background: fallbackGradient(item.title) } : undefined}
+        >
+          {item.posterUrl && !imgError && (
+            <Image
+              src={item.posterUrl}
+              alt={item.title}
+              fill
+              unoptimized
+              className="object-cover object-center"
+              onError={() => setImgError(true)}
+            />
+          )}
+          {/* Type badge — only permanent indicator */}
+          <span className="absolute bottom-2 left-2 flex items-center gap-1 text-[10px] font-medium text-white/70
+            bg-black/50 backdrop-blur-sm rounded-full px-2 py-0.5">
+            {item.type === "GAME" ? (
+              <>
+                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="6" y1="12" x2="18" y2="12" /><line x1="12" y1="6" x2="12" y2="18" />
+                  <rect x="2" y="6" width="20" height="12" rx="2" />
+                </svg>
+                Game
+              </>
+            ) : (
+              <>
+                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24"
+                  fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2" y="7" width="20" height="15" rx="2" /><polyline points="17 2 12 7 7 2" />
+                </svg>
+                Movie
+              </>
+            )}
+          </span>
+        </div>
+      </div>
+
+      {open && cardRect && typeof document !== "undefined" &&
+        createPortal(
+          <ExpandedCard
+            item={item}
+            rect={cardRect}
+            exiting={exiting}
+            imgError={imgError}
+            setImgError={setImgError}
+            favorited={favorited}
+            onToggleFavorite={() => toggleFavorite(item)}
+            onEnter={clearAll}
+            onLeave={startClose}
+          />,
+          document.body
+        )
+      }
+    </>
   );
 }

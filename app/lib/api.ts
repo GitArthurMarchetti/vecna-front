@@ -58,3 +58,19 @@ export async function getMediaPage(
     return [];
   }
 }
+
+export async function getGenres(): Promise<string[]> {
+  try {
+    const [movies, games] = await Promise.all([
+      getMediaPage("MOVIE", 0, 100),
+      getMediaPage("GAME", 0, 50),
+    ]);
+    const set = new Set<string>();
+    for (const item of [...movies, ...games]) {
+      for (const g of item.genres) if (g) set.add(g);
+    }
+    return Array.from(set).sort();
+  } catch {
+    return [];
+  }
+}

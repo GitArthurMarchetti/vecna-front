@@ -1,47 +1,80 @@
 import CatalogRow from "./components/CatalogRow";
+import FavoriteRow from "./components/FavoriteRow";
 import Hero from "./components/Hero";
+import { getFeaturedMovies, getMediaPage, type MediaItem } from "./lib/api";
 
-const TRENDING = [
-  { id: 1,  title: "Oppenheimer",              genres: ["Drama", "History"],   rating: 8.3, year: 2023, accent: "#451a03" },
-  { id: 2,  title: "Poor Things",              genres: ["Comedy", "Fantasy"],  rating: 7.9, year: 2023, accent: "#052e16" },
-  { id: 3,  title: "Past Lives",               genres: ["Romance", "Drama"],   rating: 7.8, year: 2023, accent: "#500724" },
-  { id: 4,  title: "Killers of the Flower Moon", genres: ["Crime", "Drama"],   rating: 7.6, year: 2023, accent: "#431407" },
-  { id: 5,  title: "The Zone of Interest",     genres: ["Drama", "War"],       rating: 7.4, year: 2023, accent: "#1e293b" },
-  { id: 6,  title: "All of Us Strangers",      genres: ["Romance", "Fantasy"], rating: 7.7, year: 2023, accent: "#2e1065" },
-  { id: 7,  title: "May December",             genres: ["Drama", "Mystery"],   rating: 7.0, year: 2023, accent: "#0c4a6e" },
-  { id: 8,  title: "Saltburn",                 genres: ["Thriller", "Drama"],  rating: 7.1, year: 2023, accent: "#365314" },
-];
+// Strips edition/DLC/version suffixes so "Game X: Complete Edition" and
+// "Game X: GOTY Edition" collapse to the same key as "Game X".
+const EDITION_RE = new RegExp(
+  [
+    // "- Complete Edition", ": Definitive Edition", etc.
+    String.raw`\s*[-–—:]\s*(the\s+)?(complete|goty|game of the year|definitive|ultimate|` +
+    String.raw`enhanced|remastered|deluxe|gold|royal|platinum|anniversary|legendary|` +
+    String.raw`premium|extended|special|collector'?s?|director'?s? cut)\s*(edition|cut|pack|version|collection)?\s*$`,
+    // " Complete Edition" without a separator
+    String.raw`\s+(complete|goty|definitive|ultimate|enhanced|remastered|deluxe|gold|` +
+    String.raw`royal|platinum|anniversary|legendary|premium|extended|special|collector'?s?)\s*(edition|cut|pack|version|collection)\s*$`,
+    // DLC / expansion markers
+    String.raw`\s*[-–—]\s*(dlc|expansion|episode \d+|season pass|bundle|content pack)\s*$`,
+  ].join("|"),
+  "i"
+);
 
-const RECOMMENDED = [
-  { id: 1,  title: "Annihilation",   genres: ["Sci-Fi", "Horror"],    rating: 7.5, year: 2018, accent: "#064e3b" },
-  { id: 2,  title: "Ex Machina",     genres: ["Sci-Fi", "Thriller"],  rating: 7.7, year: 2015, accent: "#164e63" },
-  { id: 3,  title: "Hereditary",     genres: ["Horror", "Drama"],     rating: 7.3, year: 2018, accent: "#450a0a" },
-  { id: 4,  title: "Midsommar",      genres: ["Horror", "Mystery"],   rating: 7.1, year: 2019, accent: "#713f12" },
-  { id: 5,  title: "Under the Skin", genres: ["Sci-Fi", "Drama"],     rating: 6.3, year: 2014, accent: "#1e1b4b" },
-  { id: 6,  title: "Enemy",          genres: ["Thriller", "Mystery"], rating: 6.9, year: 2014, accent: "#3b2f04" },
-  { id: 7,  title: "Mandy",          genres: ["Action", "Horror"],    rating: 6.5, year: 2018, accent: "#4c0519" },
-  { id: 8,  title: "The Witch",      genres: ["Horror", "Drama"],     rating: 6.9, year: 2016, accent: "#1a2e05" },
-];
+function normalizeTitle(title: string): string {
+  return title.toLowerCase().replace(EDITION_RE, "").trim();
+}
 
-const GAMES = [
-  { id: 1,  title: "Elden Ring",       genres: ["RPG", "Action"],       rating: 9.4, year: 2022, accent: "#422006" },
-  { id: 2,  title: "Baldur's Gate 3",  genres: ["RPG", "Strategy"],     rating: 9.6, year: 2023, accent: "#1e1b4b" },
-  { id: 3,  title: "Alan Wake 2",      genres: ["Horror", "Adventure"], rating: 8.5, year: 2023, accent: "#450a0a" },
-  { id: 4,  title: "Disco Elysium",    genres: ["RPG", "Mystery"],      rating: 9.1, year: 2019, accent: "#431407" },
-  { id: 5,  title: "Hollow Knight",    genres: ["Action", "Adventure"], rating: 9.0, year: 2017, accent: "#1e1b4b" },
-  { id: 6,  title: "Control",          genres: ["Action", "Sci-Fi"],    rating: 8.2, year: 2019, accent: "#134e4a" },
-  { id: 7,  title: "Hades",            genres: ["Action", "RPG"],       rating: 9.2, year: 2020, accent: "#4a1942" },
-  { id: 8,  title: "Returnal",         genres: ["Sci-Fi", "Action"],    rating: 8.3, year: 2021, accent: "#0c1445" },
-];
+// Keep only the highest-rated item per normalized title.
+function dedupe(items: MediaItem[]): MediaItem[] {
+  const best = new Map<string, MediaItem>();
+  for (const item of items) {
+    const key = normalizeTitle(item.title);
+    const prev = best.get(key);
+    if (!prev || (item.rating ?? 0) > (prev.rating ?? 0)) best.set(key, item);
+  }
+  return Array.from(best.values());
+}
 
-export default function Home() {
+function mix(items: MediaItem[], limit = 24) {
+  return dedupe([...items])
+    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+    .slice(0, limit);
+}
+
+function byGenre(items: MediaItem[], ...terms: string[]) {
+  return items.filter((m) =>
+    m.genres.some((g) => terms.some((t) => g.toLowerCase().includes(t)))
+  );
+}
+
+export default async function Home() {
+  const [featured, rawMovies, rawGames] = await Promise.all([
+    getFeaturedMovies(),
+    getMediaPage("MOVIE", 0, 100),
+    getMediaPage("GAME", 0, 50),
+  ]);
+
+  const movies = rawMovies.filter((m) => m.title);
+  const games  = rawGames.filter((m) => m.title);
+  const all    = [...movies, ...games];
+
   return (
     <div>
-      <Hero />
-      <section className="px-20 py-12 space-y-12">
-        <CatalogRow title="Em Alta" items={TRENDING} />
-        <CatalogRow title="Recomendados para Você" items={RECOMMENDED} />
-        <CatalogRow title="Jogos em Destaque" items={GAMES} />
+      <Hero movies={featured} />
+
+      <section className="py-8 space-y-10 px-4 sm:px-6 md:px-10 lg:px-20 lg:py-12 lg:space-y-12">
+        <FavoriteRow />
+
+        <CatalogRow title="Em Alta"           items={mix(all)} />
+        <CatalogRow title="Ação"              items={mix(byGenre(all, "action", "shooter"))} />
+        <CatalogRow title="Aventura"          items={mix(byGenre(all, "adventure"))} />
+        <CatalogRow title="Ficção Científica" items={mix(byGenre(all, "science fiction", "sci-fi"))} />
+        <CatalogRow title="Terror"            items={mix(byGenre(all, "horror"))} />
+        <CatalogRow title="Fantasia & RPG"    items={mix(byGenre(all, "fantasy", "role-playing", "rpg"))} />
+        <CatalogRow title="Drama"             items={mix(byGenre(all, "drama"))} />
+        <CatalogRow title="Thriller & Crime"  items={mix(byGenre(all, "thriller", "crime"))} />
+        <CatalogRow title="Estratégia"        items={mix(byGenre(all, "strategy"))} />
+        <CatalogRow title="Comédia"           items={mix(byGenre(all, "comedy"))} />
       </section>
     </div>
   );

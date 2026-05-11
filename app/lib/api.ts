@@ -1,0 +1,59 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+
+export type MediaItem = {
+  id: string;
+  title: string;
+  type: "MOVIE" | "GAME";
+  summary: string | null;
+  posterUrl: string | null;
+  rating: number | null;
+  releaseYear: number | null;
+  genres: string[];
+};
+
+export type MediaPage = {
+  content: MediaItem[];
+  totalElements: number;
+  totalPages: number;
+  number: number;
+};
+
+export async function getFeaturedMovies(): Promise<MediaItem[]> {
+  try {
+    const res = await fetch(`${API_BASE}/media/featured`, {
+      next: { revalidate: 86400 }, // revalidates once a day — same cadence as the daily picks
+    });
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function getRecommendations(id: string, limit = 10): Promise<MediaItem[]> {
+  try {
+    const res = await fetch(`${API_BASE}/recommendations/${id}?limit=${limit}`);
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function getMediaPage(
+  type: "MOVIE" | "GAME",
+  page = 0,
+  size = 20
+): Promise<MediaItem[]> {
+  try {
+    const params = new URLSearchParams({ type, page: String(page), size: String(size) });
+    const res = await fetch(`${API_BASE}/media?${params}`, {
+      next: { revalidate: 300 },
+    });
+    if (!res.ok) return [];
+    const data: MediaPage = await res.json();
+    return data.content;
+  } catch {
+    return [];
+  }
+}

@@ -18,10 +18,11 @@ export type MediaPage = {
   number: number;
 };
 
-export async function getFeaturedMovies(): Promise<MediaItem[]> {
+export async function getFeatured(type?: "MOVIE" | "GAME"): Promise<MediaItem[]> {
   try {
-    const res = await fetch(`${API_BASE}/media/featured`, {
-      next: { revalidate: 86400 }, // revalidates once a day — same cadence as the daily picks
+    const params = type ? `?type=${type}` : "";
+    const res = await fetch(`${API_BASE}/media/featured${params}`, {
+      next: { revalidate: 86400 },
     });
     if (!res.ok) return [];
     return res.json();

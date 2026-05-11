@@ -1,6 +1,15 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+
+const NAV_LINKS = [
+  { label: "Home",   href: "/"       },
+  { label: "Movies", href: "/movies" },
+  { label: "Shows",  href: "/shows"  },
+  { label: "Games",  href: "/games"  },
+];
 
 const GENRES = [
   "Action", "Adventure", "Animation", "Comedy", "Crime",
@@ -14,6 +23,8 @@ export default function Header() {
   const [searchValue, setSearchValue] = useState("");
   const [genreOpen, setGenreOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const pathname = usePathname();
 
   const genreRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -59,15 +70,20 @@ export default function Header() {
         bg-black/90 backdrop-blur-md border border-white/5 rounded-b-2xl">
 
         {/* Logo */}
-        <span className="text-lg md:text-xl font-bold tracking-[0.3em] text-white uppercase shrink-0">
+        <Link href="/" className="text-lg md:text-xl font-bold tracking-[0.3em] text-white uppercase shrink-0">
           Vecna
-        </span>
+        </Link>
 
         {/* Desktop nav — md+ */}
         <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-zinc-400">
-          <a href="#" className="hover:text-white transition-colors duration-200">Movies</a>
-          <a href="#" className="hover:text-white transition-colors duration-200">Series</a>
-          <a href="#" className="hover:text-white transition-colors duration-200">Games</a>
+          {NAV_LINKS.map(({ label, href }) => (
+            <Link key={href} href={href}
+              className={`hover:text-white transition-colors duration-200 ${
+                pathname === href ? "text-white font-semibold" : ""
+              }`}>
+              {label}
+            </Link>
+          ))}
 
           {/* Genre dropdown */}
           <div ref={genreRef} className="relative">
@@ -156,11 +172,13 @@ export default function Header() {
         mobileMenuOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
       }`}>
         <nav className="flex flex-col gap-7 mb-10">
-          {["Movies", "Series", "Games"].map((item) => (
-            <a key={item} href="#" onClick={closeMobileMenu}
-              className="text-3xl font-semibold text-white hover:text-violet-400 transition-colors duration-200">
-              {item}
-            </a>
+          {NAV_LINKS.map(({ label, href }) => (
+            <Link key={href} href={href} onClick={closeMobileMenu}
+              className={`text-3xl font-semibold transition-colors duration-200 ${
+                pathname === href ? "text-violet-400" : "text-white hover:text-violet-400"
+              }`}>
+              {label}
+            </Link>
           ))}
         </nav>
 

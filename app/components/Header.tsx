@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { genreToSlug } from "@/app/lib/catalog";
+import MathView from "@/app/components/MathView";
 
 const NAV_LINKS = [
   { label: "Home",   href: "/"       },
@@ -13,10 +14,11 @@ const NAV_LINKS = [
 ];
 
 export default function Header({ genres }: { genres: string[] }) {
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchValue, setSearchValue] = useState("");
-  const [genreOpen, setGenreOpen] = useState(false);
+  const [searchOpen, setSearchOpen]     = useState(false);
+  const [searchValue, setSearchValue]   = useState("");
+  const [genreOpen, setGenreOpen]       = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mathOpen, setMathOpen]         = useState(false);
 
   const pathname = usePathname();
 
@@ -138,7 +140,10 @@ export default function Header({ genres }: { genres: string[] }) {
           </div>
 
           {/* Math View — hidden on mobile */}
-          <button className="hidden md:block text-xs font-semibold tracking-widest uppercase px-4 py-1.5 rounded-full border border-violet-500/60 text-violet-400 hover:bg-violet-500/10 hover:border-violet-400 transition-all duration-200 shrink-0">
+          <button
+            onClick={() => setMathOpen(true)}
+            className="hidden md:block text-xs font-semibold tracking-widest uppercase px-4 py-1.5 rounded-full border border-violet-500/60 text-violet-400 hover:bg-violet-500/10 hover:border-violet-400 transition-all duration-200 shrink-0"
+          >
             Math View
           </button>
 
@@ -190,10 +195,15 @@ export default function Header({ genres }: { genres: string[] }) {
           </div>
         </div>
 
-        <button className="mt-auto self-start text-xs font-semibold tracking-widest uppercase px-5 py-2 rounded-full border border-violet-500/60 text-violet-400">
+        <button
+          onClick={() => { setMathOpen(true); setMobileMenuOpen(false); }}
+          className="mt-auto self-start text-xs font-semibold tracking-widest uppercase px-5 py-2 rounded-full border border-violet-500/60 text-violet-400"
+        >
           Math View
         </button>
       </div>
+
+      <MathView open={mathOpen} onClose={() => setMathOpen(false)} />
     </>
   );
 }

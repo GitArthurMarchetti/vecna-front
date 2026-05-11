@@ -57,7 +57,7 @@ function ExpandedCard({
   onEnter, onLeave,
 }: ExpandedProps) {
   const [entered, setEntered] = useState(false);
-  const [userRating, setUserRating] = useState(0);
+  const { getUserRating, rateItem } = useSession();
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setEntered(true));
@@ -158,7 +158,7 @@ function ExpandedCard({
             </svg>
             {favorited ? "Saved" : "Save"}
           </button>
-          <StarRating value={userRating} onChange={setUserRating} />
+          <StarRating value={getUserRating(item.id)} onChange={(n) => rateItem(item, n)} />
         </div>
       </div>
     </div>

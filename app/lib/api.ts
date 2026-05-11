@@ -9,6 +9,7 @@ export type MediaItem = {
   rating: number | null;
   releaseYear: number | null;
   genres: string[];
+  similarity?: number;
 };
 
 export type MediaPage = {

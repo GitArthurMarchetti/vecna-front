@@ -1,28 +1,30 @@
-import CatalogRow from "@/app/components/CatalogRow";
 import FavoriteRow from "@/app/components/FavoriteRow";
+import PersonalizedRows, { type RowConfig } from "@/app/components/PersonalizedRows";
 import { getMediaPage } from "@/app/lib/api";
-import { byGenre, mix } from "@/app/lib/catalog";
+
+const ROWS: RowConfig[] = [
+  { title: "All Movies",       personalizedTitle: "Recommended Movies"   },
+  { title: "Action",           personalizedTitle: "Action Picks",         terms: ["action"]             },
+  { title: "Adventure",        personalizedTitle: "Adventure Picks",      terms: ["adventure"]          },
+  { title: "Science Fiction",  personalizedTitle: "Sci-Fi Picks",         terms: ["science fiction"]    },
+  { title: "Horror",           personalizedTitle: "Horror Picks",         terms: ["horror"]             },
+  { title: "Fantasy",          personalizedTitle: "Fantasy Picks",        terms: ["fantasy"]            },
+  { title: "Drama",            personalizedTitle: "Drama Picks",          terms: ["drama"]              },
+  { title: "Thriller & Crime", personalizedTitle: "Thriller Picks",       terms: ["thriller", "crime"]  },
+  { title: "Comedy",           personalizedTitle: "Comedy Picks",         terms: ["comedy"]             },
+  { title: "Animation",        personalizedTitle: "Animation Picks",      terms: ["animation"]          },
+  { title: "Documentary",      personalizedTitle: "Documentary Picks",    terms: ["documentary"]        },
+];
 
 export default async function MoviesPage() {
-  const raw = await getMediaPage("MOVIE", 0, 100);
+  const raw    = await getMediaPage("MOVIE", 0, 100);
   const movies = raw.filter((m) => m.title);
 
   return (
     <div>
       <section className="py-8 space-y-10 px-4 sm:px-6 md:px-10 lg:px-20 lg:py-12 lg:space-y-12">
         <FavoriteRow />
-        <CatalogRow title="All Movies"        items={mix(movies)} />
-        <CatalogRow title="Top Rated"         items={mix(movies, 24)} />
-        <CatalogRow title="Action"            items={mix(byGenre(movies, "action"))} />
-        <CatalogRow title="Adventure"         items={mix(byGenre(movies, "adventure"))} />
-        <CatalogRow title="Science Fiction"   items={mix(byGenre(movies, "science fiction"))} />
-        <CatalogRow title="Horror"            items={mix(byGenre(movies, "horror"))} />
-        <CatalogRow title="Fantasy"           items={mix(byGenre(movies, "fantasy"))} />
-        <CatalogRow title="Drama"             items={mix(byGenre(movies, "drama"))} />
-        <CatalogRow title="Thriller & Crime"  items={mix(byGenre(movies, "thriller", "crime"))} />
-        <CatalogRow title="Comedy"            items={mix(byGenre(movies, "comedy"))} />
-        <CatalogRow title="Animation"         items={mix(byGenre(movies, "animation"))} />
-        <CatalogRow title="Documentary"       items={mix(byGenre(movies, "documentary"))} />
+        <PersonalizedRows rows={ROWS} defaultItems={movies} filterType="MOVIE" />
       </section>
     </div>
   );

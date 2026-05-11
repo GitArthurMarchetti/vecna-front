@@ -28,7 +28,7 @@ export default function FavoriteRow() {
 
   return (
     <CatalogRow
-      title={`Porque você favoritou "${seed.title}"`}
+      title={`Because you liked "${seed.title}"`}
       items={recs}
     />
   );

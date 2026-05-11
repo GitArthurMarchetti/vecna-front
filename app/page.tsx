@@ -65,16 +65,16 @@ export default async function Home() {
       <section className="py-8 space-y-10 px-4 sm:px-6 md:px-10 lg:px-20 lg:py-12 lg:space-y-12">
         <FavoriteRow />
 
-        <CatalogRow title="Em Alta"           items={mix(all)} />
-        <CatalogRow title="Ação"              items={mix(byGenre(all, "action", "shooter"))} />
-        <CatalogRow title="Aventura"          items={mix(byGenre(all, "adventure"))} />
-        <CatalogRow title="Ficção Científica" items={mix(byGenre(all, "science fiction", "sci-fi"))} />
-        <CatalogRow title="Terror"            items={mix(byGenre(all, "horror"))} />
-        <CatalogRow title="Fantasia & RPG"    items={mix(byGenre(all, "fantasy", "role-playing", "rpg"))} />
-        <CatalogRow title="Drama"             items={mix(byGenre(all, "drama"))} />
-        <CatalogRow title="Thriller & Crime"  items={mix(byGenre(all, "thriller", "crime"))} />
-        <CatalogRow title="Estratégia"        items={mix(byGenre(all, "strategy"))} />
-        <CatalogRow title="Comédia"           items={mix(byGenre(all, "comedy"))} />
+        <CatalogRow title="Trending"           items={mix(all)} />
+        <CatalogRow title="Action"             items={mix(byGenre(all, "action", "shooter"))} />
+        <CatalogRow title="Adventure"          items={mix(byGenre(all, "adventure"))} />
+        <CatalogRow title="Science Fiction"    items={mix(byGenre(all, "science fiction", "sci-fi"))} />
+        <CatalogRow title="Horror"             items={mix(byGenre(all, "horror"))} />
+        <CatalogRow title="Fantasy & RPG"      items={mix(byGenre(all, "fantasy", "role-playing", "rpg"))} />
+        <CatalogRow title="Drama"              items={mix(byGenre(all, "drama"))} />
+        <CatalogRow title="Thriller & Crime"   items={mix(byGenre(all, "thriller", "crime"))} />
+        <CatalogRow title="Strategy"           items={mix(byGenre(all, "strategy"))} />
+        <CatalogRow title="Comedy"             items={mix(byGenre(all, "comedy"))} />
       </section>
     </div>
   );

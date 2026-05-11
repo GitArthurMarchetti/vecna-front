@@ -41,7 +41,7 @@ export default function MediaCard({ item }: { item: MediaItem }) {
             e.stopPropagation();
             toggleFavorite(item);
           }}
-          aria-label={favorited ? "Remover dos favoritos" : "Adicionar aos favoritos"}
+          aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
           className="absolute top-2 left-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200
             w-7 h-7 rounded-full bg-black/50 backdrop-blur-sm flex items-center justify-center
             hover:scale-110 active:scale-95 transition-transform"

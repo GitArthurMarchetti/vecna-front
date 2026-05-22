@@ -21,9 +21,14 @@ function CartesianPlane({
   items: VectorSpaceItem[];
   favoriteIds: Set<string>;
 }) {
-  const wrapRef               = useRef<HTMLDivElement>(null);
+  const wrapRef    = useRef<HTMLDivElement>(null);
+  const svgRef     = useRef<SVGSVGElement>(null);
   const [width, setWidth]     = useState(560);
   const [tooltip, setTooltip] = useState<Tooltip | null>(null);
+  const [tf, setTf]           = useState({ scale: 1, tx: 0, ty: 0 });
+  const [dragging, setDragging] = useState(false);
+  const isDragging  = useRef(false);
+  const dragStart   = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -33,37 +38,108 @@ function CartesianPlane({
     return () => ro.disconnect();
   }, []);
 
+  // non-passive wheel listener — setTf functional update needs no closure over tf
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const handler = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+      setTf((prev) => {
+        const s = Math.max(1, Math.min(10, prev.scale * factor));
+        return { scale: s, tx: mx - (mx - prev.tx) * (s / prev.scale), ty: my - (my - prev.ty) * (s / prev.scale) };
+      });
+    };
+    el.addEventListener("wheel", handler, { passive: false });
+    return () => el.removeEventListener("wheel", handler);
+  }, []);
+
   const height = Math.min(Math.round(width * 0.9), 520);
   const innerW = width  - PAD.left - PAD.right;
   const innerH = height - PAD.top  - PAD.bottom;
 
-  const all    = [seed, ...items];
-  const rawXs  = all.map((i) => i.projX);
-  const rawYs  = all.map((i) => i.projY);
-  const dMinX  = Math.min(...rawXs), dMaxX = Math.max(...rawXs);
-  const dMinY  = Math.min(...rawYs), dMaxY = Math.max(...rawYs);
-  const exX    = (dMaxX - dMinX) * 0.12 || 0.5;
-  const exY    = (dMaxY - dMinY) * 0.12 || 0.5;
-  const minX   = dMinX - exX, maxX = dMaxX + exX;
-  const minY   = dMinY - exY, maxY = dMaxY + exY;
+  const all   = [seed, ...items];
+  const rawXs = all.map((i) => i.projX);
+  const rawYs = all.map((i) => i.projY);
+  const dMinX = Math.min(...rawXs), dMaxX = Math.max(...rawXs);
+  const dMinY = Math.min(...rawYs), dMaxY = Math.max(...rawYs);
+  const exX   = (dMaxX - dMinX) * 0.12 || 0.5;
+  const exY   = (dMaxY - dMinY) * 0.12 || 0.5;
+  const minX  = dMinX - exX, maxX = dMaxX + exX;
+  const minY  = dMinY - exY, maxY = dMaxY + exY;
   const rangeX = maxX - minX;
   const rangeY = maxY - minY;
 
+  // base coordinate → SVG pixel (unzoomed)
   const sx = (v: number) => PAD.left + ((v - minX) / rangeX) * innerW;
   const sy = (v: number) => PAD.top  + (1 - (v - minY) / rangeY) * innerH;
 
-  const xTicks = Array.from({ length: GRID_DIVS + 1 }, (_, i) => minX + (rangeX * i) / GRID_DIVS);
-  const yTicks = Array.from({ length: GRID_DIVS + 1 }, (_, i) => minY + (rangeY * i) / GRID_DIVS);
-  const axisX  = (minX <= 0 && maxX >= 0) ? sx(0) : sx(minX);
-  const axisY  = (minY <= 0 && maxY >= 0) ? sy(0) : sy(minY);
+  // visible data range given current zoom/pan (for tick labels)
+  const visMinX = minX + ((PAD.left - tf.tx) / tf.scale - PAD.left) / innerW * rangeX;
+  const visMaxX = minX + ((PAD.left + innerW - tf.tx) / tf.scale - PAD.left) / innerW * rangeX;
+  const visMaxY = minY + (1 - ((PAD.top - tf.ty) / tf.scale - PAD.top) / innerH) * rangeY;
+  const visMinY = minY + (1 - ((PAD.top + innerH - tf.ty) / tf.scale - PAD.top) / innerH) * rangeY;
 
-  // Split items into layers so favorites render on top of the crowd
-  const favItems    = items.filter((i) => favoriteIds.has(i.id));
-  const crowdItems  = items.filter((i) => !favoriteIds.has(i.id));
+  const xTicks = Array.from({ length: GRID_DIVS + 1 }, (_, i) => ({
+    val: visMinX + (visMaxX - visMinX) * i / GRID_DIVS,
+    px:  PAD.left + innerW * i / GRID_DIVS,
+  }));
+  const yTicks = Array.from({ length: GRID_DIVS + 1 }, (_, i) => ({
+    val: visMaxY - (visMaxY - visMinY) * i / GRID_DIVS,
+    py:  PAD.top + innerH * i / GRID_DIVS,
+  }));
+
+  // axes in unzoomed SVG coords (transform group moves them with the content)
+  const axisX = (minX <= 0 && maxX >= 0) ? sx(0) : PAD.left;
+  const axisY = (minY <= 0 && maxY >= 0) ? sy(0) : PAD.top + innerH;
+
+  const favItems   = items.filter((i) => favoriteIds.has(i.id));
+  const crowdItems = items.filter((i) => !favoriteIds.has(i.id));
+
+  function onSvgMouseDown(e: React.MouseEvent<SVGSVGElement>) {
+    if (e.button !== 0) return;
+    isDragging.current = true;
+    setDragging(true);
+    dragStart.current = { x: e.clientX, y: e.clientY, tx: tf.tx, ty: tf.ty };
+  }
+  function onSvgMouseMove(e: React.MouseEvent<SVGSVGElement>) {
+    if (!isDragging.current) return;
+    setTooltip(null);
+    setTf((prev) => ({
+      ...prev,
+      tx: dragStart.current.tx + e.clientX - dragStart.current.x,
+      ty: dragStart.current.ty + e.clientY - dragStart.current.y,
+    }));
+  }
+  function onSvgMouseUp() { isDragging.current = false; setDragging(false); }
+
+  const cursor = dragging ? "grabbing" : tf.scale > 1 ? "grab" : "default";
 
   return (
     <div ref={wrapRef} className="w-full relative select-none">
-      <svg width={width} height={height} className="block" onMouseLeave={() => setTooltip(null)}>
+      {/* Reset zoom button — only shown when zoomed */}
+      {tf.scale > 1.05 && (
+        <button
+          onClick={() => setTf({ scale: 1, tx: 0, ty: 0 })}
+          className="absolute top-1 right-1 z-10 text-[10px] text-zinc-400 hover:text-white bg-zinc-800/80 border border-white/10 rounded px-2 py-0.5 leading-tight"
+        >
+          reset
+        </button>
+      )}
+
+      <svg
+        ref={svgRef}
+        width={width} height={height}
+        className="block"
+        style={{ cursor }}
+        onMouseDown={onSvgMouseDown}
+        onMouseMove={onSvgMouseMove}
+        onMouseUp={onSvgMouseUp}
+        onMouseLeave={() => { isDragging.current = false; setDragging(false); setTooltip(null); }}
+      >
         <defs>
           <filter id="glow-seed" x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation="7" result="blur" />
@@ -78,51 +154,123 @@ function CartesianPlane({
           </clipPath>
         </defs>
 
-        {/* ── Grid ── */}
+        {/* ── All plot content inside one clip + zoom transform ── */}
         <g clipPath="url(#plane-clip)">
-          {xTicks.map((v, i) => (
-            <line key={`gx-${i}`} x1={sx(v)} y1={PAD.top} x2={sx(v)} y2={PAD.top + innerH}
-              stroke="rgba(255,255,255,0.04)" strokeWidth={1} />
-          ))}
-          {yTicks.map((v, i) => (
-            <line key={`gy-${i}`} x1={PAD.left} y1={sy(v)} x2={PAD.left + innerW} y2={sy(v)}
-              stroke="rgba(255,255,255,0.04)" strokeWidth={1} />
-          ))}
-          <line x1={axisX} y1={PAD.top} x2={axisX} y2={PAD.top + innerH}
-            stroke="rgba(255,255,255,0.12)" strokeWidth={1} />
-          <line x1={PAD.left} y1={axisY} x2={PAD.left + innerW} y2={axisY}
-            stroke="rgba(255,255,255,0.12)" strokeWidth={1} />
+          <g transform={`translate(${tf.tx},${tf.ty}) scale(${tf.scale})`}>
 
-          {/* Lines ONLY from seed → favorites, to show why they're recommended */}
-          {favItems.map((item) => {
-            const sim = item.similarity ?? 0;
-            return (
-              <line key={`edge-fav-${item.id}`}
-                x1={sx(seed.projX)} y1={sy(seed.projY)}
-                x2={sx(item.projX)} y2={sy(item.projY)}
-                stroke={`rgba(167,139,250,${0.15 + sim * 0.35})`}
-                strokeWidth={1.5}
-                strokeDasharray="4 3"
-              />
-            );
-          })}
+            {/* Grid */}
+            {xTicks.map(({ px }, i) => {
+              const gx = (px - tf.tx) / tf.scale;
+              return <line key={`gx-${i}`} x1={gx} y1={PAD.top} x2={gx} y2={PAD.top + innerH}
+                stroke="rgba(255,255,255,0.04)" strokeWidth={1 / tf.scale} />;
+            })}
+            {yTicks.map(({ py }, i) => {
+              const gy = (py - tf.ty) / tf.scale;
+              return <line key={`gy-${i}`} x1={PAD.left} y1={gy} x2={PAD.left + innerW} y2={gy}
+                stroke="rgba(255,255,255,0.04)" strokeWidth={1 / tf.scale} />;
+            })}
+            <line x1={axisX} y1={PAD.top} x2={axisX} y2={PAD.top + innerH}
+              stroke="rgba(255,255,255,0.12)" strokeWidth={1 / tf.scale} />
+            <line x1={PAD.left} y1={axisY} x2={PAD.left + innerW} y2={axisY}
+              stroke="rgba(255,255,255,0.12)" strokeWidth={1 / tf.scale} />
+
+            {/* seed → favorite connection lines */}
+            {favItems.map((item) => {
+              const sim = item.similarity ?? 0;
+              return (
+                <line key={`edge-${item.id}`}
+                  x1={sx(seed.projX)} y1={sy(seed.projY)}
+                  x2={sx(item.projX)} y2={sy(item.projY)}
+                  stroke={`rgba(167,139,250,${0.15 + sim * 0.35})`}
+                  strokeWidth={1.5 / tf.scale}
+                  strokeDasharray={`${4 / tf.scale} ${3 / tf.scale}`}
+                />
+              );
+            })}
+
+            {/* Layer 1: crowd dots */}
+            {crowdItems.map((item) => {
+              const cx = sx(item.projX), cy = sy(item.projY);
+              const isMovie = item.type === "MOVIE";
+              return (
+                <g key={item.id} style={{ cursor: "pointer" }}
+                  onMouseEnter={(e) => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
+                  onMouseMove={(e)  => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
+                  onMouseLeave={() => setTooltip(null)}
+                >
+                  <circle cx={cx} cy={cy} r={8 / tf.scale} fill="transparent" />
+                  <circle cx={cx} cy={cy} r={3 / tf.scale}
+                    fill={isMovie ? "#7c3aed" : "#0ea5e9"} fillOpacity={0.38} />
+                </g>
+              );
+            })}
+
+            {/* Layer 2: favorites */}
+            {favItems.map((item) => {
+              const cx = sx(item.projX), cy = sy(item.projY);
+              const isMovie = item.type === "MOVIE";
+              const fill = isMovie ? "#a78bfa" : "#38bdf8";
+              const label = item.title.length > 16 ? item.title.slice(0, 15) + "…" : item.title;
+              const s = tf.scale;
+              return (
+                <g key={item.id} style={{ cursor: "pointer" }}
+                  onMouseEnter={(e) => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
+                  onMouseMove={(e)  => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
+                  onMouseLeave={() => setTooltip(null)}
+                >
+                  <circle cx={cx} cy={cy} r={20 / s} fill="none" stroke="rgba(167,139,250,0.15)" strokeWidth={1 / s} strokeDasharray={`${4/s} ${3/s}`} />
+                  <circle cx={cx} cy={cy} r={13 / s} fill="none" stroke="rgba(167,139,250,0.3)" strokeWidth={1 / s} />
+                  <circle cx={cx} cy={cy} r={8 / s} fill={fill} filter="url(#glow-fav)" />
+                  <text x={cx} y={cy - 24 / s} textAnchor="middle" fontSize={9 / s} fontWeight="600"
+                    fill="rgba(220,200,255,0.92)" style={{ pointerEvents: "none" }}>{label}</text>
+                  <text x={cx} y={cy - 14 / s} textAnchor="middle" fontSize={7 / s}
+                    fill="rgba(167,139,250,0.5)" style={{ pointerEvents: "none" }}>
+                    {item.similarity != null ? `${Math.round(item.similarity * 100)}% sim` : "favorited"}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Layer 3: seed */}
+            {(() => {
+              const cx = sx(seed.projX), cy = sy(seed.projY);
+              const s = tf.scale;
+              return (
+                <g style={{ cursor: "pointer" }}
+                  onMouseEnter={(e) => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item: seed, isSeed: true }); }}
+                  onMouseMove={(e)  => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item: seed, isSeed: true }); }}
+                  onMouseLeave={() => setTooltip(null)}
+                >
+                  <circle cx={cx} cy={cy} r={32 / s} fill="rgba(167,139,250,0.05)" stroke="rgba(167,139,250,0.10)" strokeWidth={1 / s} />
+                  <circle cx={cx} cy={cy} r={21 / s} fill="rgba(167,139,250,0.08)" stroke="rgba(167,139,250,0.22)" strokeWidth={1 / s} />
+                  <circle cx={cx} cy={cy} r={12 / s} fill="#a78bfa" filter="url(#glow-seed)" />
+                  <text x={cx} y={cy - 38 / s} textAnchor="middle" fontSize={10 / s} fontWeight="700"
+                    fill="rgba(196,181,253,0.95)" style={{ pointerEvents: "none" }}>
+                    {seed.title.length > 20 ? seed.title.slice(0, 19) + "…" : seed.title}
+                  </text>
+                  <text x={cx} y={cy - 26 / s} textAnchor="middle" fontSize={7.5 / s}
+                    fill="rgba(167,139,250,0.5)" style={{ pointerEvents: "none" }}>seed</text>
+                </g>
+              );
+            })()}
+          </g>
         </g>
 
-        {/* ── Border ── */}
+        {/* ── Border (outside clip/transform — stays fixed) ── */}
         <rect x={PAD.left} y={PAD.top} width={innerW} height={innerH}
           fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth={1} />
 
-        {/* ── Tick labels ── */}
-        {xTicks.filter((_, i) => i % 2 === 0).map((v, i) => (
-          <text key={`tx-${i}`} x={sx(v)} y={PAD.top + innerH + 16}
+        {/* ── Tick labels (recomputed from visible range) ── */}
+        {xTicks.filter((_, i) => i % 2 === 0).map(({ val, px }, i) => (
+          <text key={`tx-${i}`} x={px} y={PAD.top + innerH + 16}
             textAnchor="middle" fontSize={8} fill="rgba(255,255,255,0.16)">
-            {v.toFixed(2)}
+            {val.toFixed(2)}
           </text>
         ))}
-        {yTicks.filter((_, i) => i % 2 === 0).map((v, i) => (
-          <text key={`ty-${i}`} x={PAD.left - 8} y={sy(v) + 3}
+        {yTicks.filter((_, i) => i % 2 === 0).map(({ val, py }, i) => (
+          <text key={`ty-${i}`} x={PAD.left - 8} y={py + 3}
             textAnchor="end" fontSize={8} fill="rgba(255,255,255,0.16)">
-            {v.toFixed(2)}
+            {val.toFixed(2)}
           </text>
         ))}
 
@@ -137,85 +285,13 @@ function CartesianPlane({
           PCA Component 2
         </text>
 
-        <g clipPath="url(#plane-clip)">
-          {/* ── Layer 1: full catalog — tiny dots, click/hover shows tooltip ── */}
-          {crowdItems.map((item) => {
-            const isMovie = item.type === "MOVIE";
-            const cx = sx(item.projX);
-            const cy = sy(item.projY);
-            return (
-              <g key={item.id} style={{ cursor: "pointer" }}
-                onMouseEnter={(e) => setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false })}
-                onMouseMove={(e)  => setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false })}
-              >
-                {/* Invisible larger hit area */}
-                <circle cx={cx} cy={cy} r={8} fill="transparent" />
-                <circle cx={cx} cy={cy} r={3}
-                  fill={isMovie ? "#7c3aed" : "#0ea5e9"}
-                  fillOpacity={0.38}
-                />
-              </g>
-            );
-          })}
-
-          {/* ── Layer 2: favorited items — glowing, labeled, prominent ── */}
-          {favItems.map((item) => {
-            const isMovie = item.type === "MOVIE";
-            const cx = sx(item.projX);
-            const cy = sy(item.projY);
-            const fill = isMovie ? "#a78bfa" : "#38bdf8";
-            const label = item.title.length > 16 ? item.title.slice(0, 15) + "…" : item.title;
-            return (
-              <g key={item.id} style={{ cursor: "pointer" }}
-                onMouseEnter={(e) => setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false })}
-                onMouseMove={(e)  => setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false })}
-              >
-                <circle cx={cx} cy={cy} r={20}
-                  fill="none" stroke="rgba(167,139,250,0.15)" strokeWidth={1}
-                  strokeDasharray="4 3" />
-                <circle cx={cx} cy={cy} r={13}
-                  fill="none" stroke="rgba(167,139,250,0.3)" strokeWidth={1} />
-                <circle cx={cx} cy={cy} r={8}
-                  fill={fill} filter="url(#glow-fav)" />
-                <text x={cx} y={cy - 24}
-                  textAnchor="middle" fontSize={9} fontWeight="600"
-                  fill="rgba(220,200,255,0.92)"
-                  style={{ pointerEvents: "none" }}>
-                  {label}
-                </text>
-                <text x={cx} y={cy - 14}
-                  textAnchor="middle" fontSize={7}
-                  fill="rgba(167,139,250,0.5)"
-                  style={{ pointerEvents: "none" }}>
-                  {item.similarity != null ? `${Math.round(item.similarity * 100)}% sim` : "favorited"}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* ── Layer 3: seed — always on top ── */}
-          <g style={{ cursor: "pointer" }}
-            onMouseEnter={(e) => setTooltip({ x: e.clientX, y: e.clientY, item: seed, isSeed: true })}
-            onMouseMove={(e)  => setTooltip({ x: e.clientX, y: e.clientY, item: seed, isSeed: true })}
-          >
-            <circle cx={sx(seed.projX)} cy={sy(seed.projY)} r={32}
-              fill="rgba(167,139,250,0.05)" stroke="rgba(167,139,250,0.10)" strokeWidth={1} />
-            <circle cx={sx(seed.projX)} cy={sy(seed.projY)} r={21}
-              fill="rgba(167,139,250,0.08)" stroke="rgba(167,139,250,0.22)" strokeWidth={1} />
-            <circle cx={sx(seed.projX)} cy={sy(seed.projY)} r={12}
-              fill="#a78bfa" filter="url(#glow-seed)" />
-            <text x={sx(seed.projX)} y={sy(seed.projY) - 38}
-              textAnchor="middle" fontSize={10} fontWeight="700"
-              fill="rgba(196,181,253,0.95)" style={{ pointerEvents: "none" }}>
-              {seed.title.length > 20 ? seed.title.slice(0, 19) + "…" : seed.title}
-            </text>
-            <text x={sx(seed.projX)} y={sy(seed.projY) - 26}
-              textAnchor="middle" fontSize={7.5}
-              fill="rgba(167,139,250,0.5)" style={{ pointerEvents: "none" }}>
-              seed
-            </text>
-          </g>
-        </g>
+        {/* ── Zoom level indicator ── */}
+        {tf.scale > 1.05 && (
+          <text x={PAD.left + innerW - 4} y={PAD.top + 14}
+            textAnchor="end" fontSize={9} fill="rgba(167,139,250,0.5)">
+            {tf.scale.toFixed(1)}×
+          </text>
+        )}
       </svg>
 
       {/* Legend */}

@@ -179,14 +179,6 @@ export default function MediaCard({ item }: { item: MediaItem }) {
   const exitTimer               = useRef<ReturnType<typeof setTimeout> | null>(null);
   const favorited               = isFavorited(item.id);
 
-  // Close on page scroll (fixed card would drift)
-  useEffect(() => {
-    if (!open) return;
-    const handler = () => closeNow();
-    window.addEventListener("scroll", handler, { passive: true });
-    return () => window.removeEventListener("scroll", handler);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-
   function clearAll() {
     if (openTimer.current)  clearTimeout(openTimer.current);
     if (closeTimer.current) clearTimeout(closeTimer.current);
@@ -208,6 +200,14 @@ export default function MediaCard({ item }: { item: MediaItem }) {
     setOpen(false);
     setExiting(false);
   }
+
+  // Close on page scroll (fixed card would drift)
+  useEffect(() => {
+    if (!open) return;
+    const handler = () => closeNow();
+    window.addEventListener("scroll", handler, { passive: true });
+    return () => window.removeEventListener("scroll", handler);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function onCardEnter() {
     clearAll();

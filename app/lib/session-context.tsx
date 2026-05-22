@@ -6,30 +6,46 @@ import type { MediaItem } from "./api";
 type SessionCtx = {
   favorites:      MediaItem[];
   userRatings:    Record<string, number>;
+  w1:             number;
+  w2:             number;
   isFavorited:    (id: string) => boolean;
   toggleFavorite: (item: MediaItem) => void;
   getUserRating:  (id: string) => number;
   rateItem:       (item: MediaItem, rating: number) => void;
+  setW1:          (v: number) => void;
+  setW2:          (v: number) => void;
 };
 
 const SessionContext = createContext<SessionCtx>({
   favorites:      [],
   userRatings:    {},
+  w1:             0.7,
+  w2:             0.3,
   isFavorited:    () => false,
   toggleFavorite: () => {},
   getUserRating:  () => 0,
   rateItem:       () => {},
+  setW1:          () => {},
+  setW2:          () => {},
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [favorites,   setFavorites]   = useState<MediaItem[]>([]);
   const [userRatings, setUserRatings] = useState<Record<string, number>>({});
+  const [w1, setW1State]              = useState(0.7);
+  const [w2, setW2State]              = useState(0.3);
 
   useEffect(() => {
-    const favs    = sessionStorage.getItem("vecna-favorites");
-    const ratings = sessionStorage.getItem("vecna-ratings");
-    if (favs)    setFavorites(JSON.parse(favs));
-    if (ratings) setUserRatings(JSON.parse(ratings));
+    const favs     = sessionStorage.getItem("vecna-favorites");
+    const ratings  = sessionStorage.getItem("vecna-ratings");
+    const storedW1 = sessionStorage.getItem("vecna-w1");
+    const storedW2 = sessionStorage.getItem("vecna-w2");
+    Promise.resolve().then(() => {
+      if (favs)     setFavorites(JSON.parse(favs));
+      if (ratings)  setUserRatings(JSON.parse(ratings));
+      if (storedW1) setW1State(parseFloat(storedW1));
+      if (storedW2) setW2State(parseFloat(storedW2));
+    });
   }, []);
 
   function toggleFavorite(item: MediaItem) {
@@ -59,15 +75,29 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  function setW1(v: number) {
+    setW1State(v);
+    sessionStorage.setItem("vecna-w1", String(v));
+  }
+
+  function setW2(v: number) {
+    setW2State(v);
+    sessionStorage.setItem("vecna-w2", String(v));
+  }
+
   return (
     <SessionContext.Provider
       value={{
         favorites,
         userRatings,
+        w1,
+        w2,
         isFavorited:    (id) => favorites.some((f) => f.id === id),
         toggleFavorite,
         getUserRating:  (id) => userRatings[id] ?? 0,
         rateItem,
+        setW1,
+        setW2,
       }}
     >
       {children}

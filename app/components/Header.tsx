@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { genreToSlug } from "@/app/lib/catalog";
 import MathView from "@/app/components/MathView";
@@ -9,7 +9,6 @@ import MathView from "@/app/components/MathView";
 const NAV_LINKS = [
   { label: "Home",   href: "/"       },
   { label: "Movies", href: "/movies" },
-  { label: "Shows",  href: "/shows"  },
   { label: "Games",  href: "/games"  },
 ];
 
@@ -21,6 +20,7 @@ export default function Header({ genres }: { genres: string[] }) {
   const [mathOpen, setMathOpen]         = useState(false);
 
   const pathname = usePathname();
+  const router   = useRouter();
 
   const genreRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -49,6 +49,18 @@ export default function Header({ genres }: { genres: string[] }) {
       if (prev) setSearchValue("");
       return !prev;
     });
+  }
+
+  function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter" && searchValue.trim().length >= 2) {
+      router.push(`/search?q=${encodeURIComponent(searchValue.trim())}`);
+      setSearchOpen(false);
+      setSearchValue("");
+    }
+    if (e.key === "Escape") {
+      setSearchOpen(false);
+      setSearchValue("");
+    }
   }
 
   function closeMobileMenu() {
@@ -122,6 +134,7 @@ export default function Header({ genres }: { genres: string[] }) {
                 type="text"
                 value={searchValue}
                 onChange={(e) => setSearchValue(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
                 placeholder="Search titles..."
                 className="w-full bg-transparent border-b border-zinc-600 focus:border-violet-500 text-white text-sm placeholder:text-zinc-600 outline-none py-0.5 transition-colors duration-200"
               />

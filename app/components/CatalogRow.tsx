@@ -4,14 +4,16 @@ import { useEffect, useRef, useState } from "react";
 import type { MediaItem } from "@/app/lib/api";
 import MediaCard from "./MediaCard";
 
-type Props = { title: string; items: MediaItem[] };
+type Props = {
+  title: string;
+  items: MediaItem[];
+  scoreMap?: Record<string, number>;
+  reasonMap?: Record<string, string>;
+};
 
-// Minimum items before we enable the infinite-loop trick.
-// Below this threshold the 3 copies fit inside one viewport, making
-// duplicates visible side-by-side.
 const LOOP_MIN = 10;
 
-export default function CatalogRow({ title, items }: Props) {
+export default function CatalogRow({ title, items, scoreMap, reasonMap }: Props) {
   const loop       = items.length >= LOOP_MIN;
   const displayed  = loop ? [...items, ...items, ...items] : items;
 
@@ -20,7 +22,6 @@ export default function CatalogRow({ title, items }: Props) {
   const [canLeft,  setCanLeft]  = useState(false);
   const [canRight, setCanRight] = useState(true);
 
-  // For looping rows: start scrolled to the middle copy.
   useEffect(() => {
     if (!loop) return;
     const el = ref.current;
@@ -47,9 +48,6 @@ export default function CatalogRow({ title, items }: Props) {
     if (loop) {
       const oneSetW = el.scrollWidth / 3;
       const target  = el.scrollLeft + (dir === "right" ? slideAmt : -slideAmt);
-
-      // Silently teleport to the middle copy before the smooth scroll
-      // so the animation never crosses the boundary.
       if (target >= oneSetW * 2) {
         el.scrollLeft -= oneSetW;
       } else if (target < oneSetW) {
@@ -65,7 +63,6 @@ export default function CatalogRow({ title, items }: Props) {
       syncArrows();
       return;
     }
-    // Re-anchor inside the middle copy after scroll settles.
     if (resetTimer.current) clearTimeout(resetTimer.current);
     resetTimer.current = setTimeout(() => {
       const el = ref.current;
@@ -136,7 +133,12 @@ export default function CatalogRow({ title, items }: Props) {
             gap-2 sm:gap-3 lg:gap-4"
         >
           {displayed.map((item, i) => (
-            <MediaCard key={i} item={item} />
+            <MediaCard
+              key={i}
+              item={item}
+              matchScore={scoreMap?.[item.id]}
+              matchReason={reasonMap?.[item.id]}
+            />
           ))}
         </div>
       </div>

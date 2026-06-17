@@ -48,6 +48,8 @@ type ExpandedProps = {
   onToggleFavorite: () => void;
   onEnter: () => void;
   onLeave: () => void;
+  matchScore?: number;
+  matchReason?: string;
 };
 
 function ExpandedCard({
@@ -55,6 +57,7 @@ function ExpandedCard({
   imgError, setImgError,
   favorited, onToggleFavorite,
   onEnter, onLeave,
+  matchScore, matchReason,
 }: ExpandedProps) {
   const [entered, setEntered] = useState(false);
   const { getUserRating, rateItem } = useSession();
@@ -112,6 +115,12 @@ function ExpandedCard({
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-zinc-900 via-transparent to-transparent" />
+        {matchScore != null && (
+          <span className="absolute top-2 left-2 text-[10px] font-bold text-white
+            bg-violet-600/90 backdrop-blur-sm rounded-full px-2 py-0.5 leading-tight">
+            {Math.round(matchScore * 100)}% match
+          </span>
+        )}
         {item.rating && (
           <span className="absolute top-2 right-2 text-xs font-semibold text-violet-400 drop-shadow">
             ★ {item.rating.toFixed(1)}
@@ -160,6 +169,14 @@ function ExpandedCard({
           </button>
           <StarRating value={getUserRating(item.id)} onChange={(n) => rateItem(item, n)} />
         </div>
+
+        {matchReason && (
+          <p className="text-[10px] text-violet-400/70 flex items-center gap-1 pt-0.5">
+            <svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" viewBox="0 0 24 24"
+              fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            Because you liked <span className="text-violet-400 font-medium truncate max-w-[110px]">{matchReason}</span>
+          </p>
+        )}
       </div>
     </div>
   );
@@ -167,11 +184,19 @@ function ExpandedCard({
 
 // ─── Card in the catalog row ──────────────────────────────────────────────────
 
-export default function MediaCard({ item }: { item: MediaItem }) {
+export default function MediaCard({
+  item,
+  matchScore,
+  matchReason,
+}: {
+  item: MediaItem;
+  matchScore?: number;
+  matchReason?: string;
+}) {
   const { isFavorited, toggleFavorite } = useSession();
   const [imgError, setImgError] = useState(false);
-  const [open, setOpen]         = useState(false);   // portal mounted
-  const [exiting, setExiting]   = useState(false);   // playing close animation
+  const [open, setOpen]         = useState(false);
+  const [exiting, setExiting]   = useState(false);
   const [cardRect, setCardRect] = useState<DOMRect | null>(null);
   const cardRef                 = useRef<HTMLDivElement>(null);
   const openTimer               = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -259,27 +284,22 @@ export default function MediaCard({ item }: { item: MediaItem }) {
               onError={() => setImgError(true)}
             />
           )}
+          {matchScore != null && (
+            <span className="absolute top-1.5 left-1.5 text-[9px] font-bold text-white
+              bg-violet-600/90 backdrop-blur-sm rounded-full px-1.5 py-0.5 leading-tight">
+              {Math.round(matchScore * 100)}%
+            </span>
+          )}
           {/* Type badge — only permanent indicator */}
           <span className="absolute bottom-2 left-2 flex items-center gap-1 text-[10px] font-medium text-white/70
             bg-black/50 backdrop-blur-sm rounded-full px-2 py-0.5">
-            {item.type === "GAME" ? (
-              <>
-                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24"
-                  fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="6" y1="12" x2="18" y2="12" /><line x1="12" y1="6" x2="12" y2="18" />
-                  <rect x="2" y="6" width="20" height="12" rx="2" />
-                </svg>
-                Game
-              </>
-            ) : (
-              <>
-                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24"
-                  fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2" y="7" width="20" height="15" rx="2" /><polyline points="17 2 12 7 7 2" />
-                </svg>
-                Movie
-              </>
-            )}
+            <>
+              <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="7" width="20" height="15" rx="2" /><polyline points="17 2 12 7 7 2" />
+              </svg>
+              Movie
+            </>
           </span>
         </div>
       </div>
@@ -296,6 +316,8 @@ export default function MediaCard({ item }: { item: MediaItem }) {
             onToggleFavorite={() => toggleFavorite(item)}
             onEnter={clearAll}
             onLeave={startClose}
+            matchScore={matchScore}
+            matchReason={matchReason}
           />,
           document.body
         )

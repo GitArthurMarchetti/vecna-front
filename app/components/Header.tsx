@@ -9,7 +9,6 @@ import MathView from "@/app/components/MathView";
 const NAV_LINKS = [
   { label: "Home",   href: "/"       },
   { label: "Movies", href: "/movies" },
-  { label: "Games",  href: "/games"  },
 ];
 
 export default function Header({ genres }: { genres: string[] }) {

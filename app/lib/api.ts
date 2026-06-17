@@ -3,7 +3,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 export type MediaItem = {
   id: string;
   title: string;
-  type: "MOVIE" | "GAME";
+  type: "MOVIE";
   summary: string | null;
   posterUrl: string | null;
   rating: number | null;
@@ -19,10 +19,9 @@ export type MediaPage = {
   number: number;
 };
 
-export async function getFeatured(type?: "MOVIE" | "GAME"): Promise<MediaItem[]> {
+export async function getFeatured(): Promise<MediaItem[]> {
   try {
-    const params = type ? `?type=${type}` : "";
-    const res = await fetch(`${API_BASE}/media/featured${params}`, {
+    const res = await fetch(`${API_BASE}/media/featured`, {
       next: { revalidate: 86400 },
     });
     if (!res.ok) return [];
@@ -55,7 +54,7 @@ export type SessionRecommendRequest = {
   w1: number;
   w2: number;
   limit: number;
-  filterType?: "MOVIE" | "GAME";
+  filterType?: "MOVIE";
 };
 
 export type MathMetadata = {
@@ -96,7 +95,7 @@ export async function searchMedia(q: string): Promise<MediaItem[]> {
 }
 
 export async function getMediaPage(
-  type: "MOVIE" | "GAME",
+  type: "MOVIE",
   page = 0,
   size = 20
 ): Promise<MediaItem[]> {
@@ -116,13 +115,14 @@ export async function getMediaPage(
 export type VectorSpaceItem = {
   id: string;
   title: string;
-  type: "MOVIE" | "GAME";
+  type: "MOVIE";
   posterUrl: string | null;
   rating: number | null;
   releaseYear: number | null;
   similarity: number | null;
   projX: number;
   projY: number;
+  genres: string[];
 };
 
 export type VectorSpaceResponse = {
@@ -142,12 +142,9 @@ export async function getVectorSpace(id: string, limit = 20): Promise<VectorSpac
 
 export async function getGenres(): Promise<string[]> {
   try {
-    const [movies, games] = await Promise.all([
-      getMediaPage("MOVIE", 0, 100),
-      getMediaPage("GAME", 0, 50),
-    ]);
+    const movies = await getMediaPage("MOVIE", 0, 100);
     const set = new Set<string>();
-    for (const item of [...movies, ...games]) {
+    for (const item of movies) {
       for (const g of item.genres) if (g) set.add(g);
     }
     return Array.from(set).sort();

@@ -12,12 +12,8 @@ export default async function GenrePage({
   const term  = slugToTerm(slug);
   const label = term.replace(/\b\w/g, (c) => c.toUpperCase());
 
-  const [rawMovies, rawGames] = await Promise.all([
-    getMediaPage("MOVIE", 0, 100),
-    getMediaPage("GAME", 0, 50),
-  ]);
-
-  const all   = [...rawMovies, ...rawGames].filter((m) => m.title);
+  const rawMovies = await getMediaPage("MOVIE", 0, 100);
+  const all = rawMovies.filter((m) => m.title);
   const items = dedupe(byGenre(all, term)).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
 
   return (

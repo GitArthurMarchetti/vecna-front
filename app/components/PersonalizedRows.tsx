@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { sessionRecommend, getRecommendations, type MediaItem, type MathMetadata } from "@/app/lib/api";
 import { useSession } from "@/app/lib/session-context";
 import { byGenre } from "@/app/lib/catalog";
@@ -13,6 +13,17 @@ export type RowConfig = {
   minScore?: number; // minimum match score (0–1) to appear in this row when personalized
 };
 
+type BecauseRow = {
+  key: string;
+  seedTitle: string;
+  seedGenres: string[];
+  items: MediaItem[];
+};
+
+type Entry =
+  | { kind: "config"; row: RowConfig }
+  | { kind: "because"; data: BecauseRow };
+
 type Props = {
   rows: RowConfig[];
   defaultItems: MediaItem[];
@@ -21,6 +32,7 @@ type Props = {
 
 const MAX_SEEDS = 5;
 const MIN_ITEMS = 4;
+const MAX_BECAUSE_ROWS = 3;
 
 // Given a recommended film, return the title of the favorite with the most genre overlap.
 function findBestReason(rec: MediaItem, favorites: MediaItem[], userRatings: Record<string, number>): string | null {
@@ -52,6 +64,9 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
   const [scoreMap, setScoreMap]   = useState<Record<string, number>>({});
   const [reasonMap, setReasonMap] = useState<Record<string, string>>({});
 
+  // Dedicated rows correlated with one specific favorite ("Because you liked X")
+  const [becauseRows, setBecauseRows] = useState<BecauseRow[]>([]);
+
   const lastFavKey = useRef("");
   const w1Ref      = useRef(w1);
   const w2Ref      = useRef(w2);
@@ -65,6 +80,7 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
       setRawMeta([]);
       setScoreMap({});
       setReasonMap({});
+      setBecauseRows([]);
       return;
     }
 
@@ -104,6 +120,21 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
         }
       });
     };
+
+    Promise.all(
+      seeds.slice(0, MAX_BECAUSE_ROWS).map((seed) =>
+        getRecommendations(seed.id, 20, w1Ref.current, w2Ref.current).then((items) => ({
+          seed,
+          items: items.filter((it) => it.id !== seed.id && !favIds.has(it.id)),
+        }))
+      )
+    ).then((results) => {
+      setBecauseRows(
+        results
+          .filter((r) => r.items.length >= MIN_ITEMS)
+          .map((r) => ({ key: r.seed.id, seedTitle: r.seed.title, seedGenres: r.seed.genres, items: r.items }))
+      );
+    });
 
     sessionRecommend({
       itemIds: seeds.map((f) => f.id),
@@ -171,9 +202,69 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
 
   const isPersonalized = favorites.length > 0 && recs !== null;
 
+  // ── Reorder genre rows by preference, then intersperse "Because you liked X" rows ──
+  const orderedEntries = useMemo<Entry[]>(() => {
+    const recommendedRow = rows.find((r) => !r.terms);
+    const genreRows       = rows.filter((r) => r.terms);
+
+    let orderedGenreRows = genreRows;
+    if (isPersonalized) {
+      const scored = genreRows.map((row, idx) => {
+        let score = 0;
+        for (const fav of favorites) {
+          const matches = fav.genres.some((g) =>
+            row.terms!.some((t) => g.toLowerCase().includes(t))
+          );
+          if (matches) score += userRatings[fav.id] ?? 4;
+        }
+        return { row, score, idx };
+      });
+      scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+      orderedGenreRows = scored.map((s) => s.row);
+    }
+
+    const entries: Entry[] = [];
+    if (recommendedRow) entries.push({ kind: "config", row: recommendedRow });
+
+    const usedBecause = new Set<string>();
+    if (isPersonalized) {
+      for (const genreRow of orderedGenreRows) {
+        entries.push({ kind: "config", row: genreRow });
+        for (const because of becauseRows) {
+          if (usedBecause.has(because.key)) continue;
+          const overlap = because.seedGenres.some((g) =>
+            genreRow.terms!.some((t) => g.toLowerCase().includes(t))
+          );
+          if (overlap) {
+            entries.push({ kind: "because", data: because });
+            usedBecause.add(because.key);
+          }
+        }
+      }
+    } else {
+      for (const genreRow of orderedGenreRows) entries.push({ kind: "config", row: genreRow });
+    }
+
+    const leftovers = becauseRows.filter((b) => !usedBecause.has(b.key));
+    if (leftovers.length > 0) {
+      const insertAt = recommendedRow ? 1 : 0;
+      entries.splice(insertAt, 0, ...leftovers.map((b) => ({ kind: "because" as const, data: b })));
+    }
+
+    return entries;
+  }, [rows, isPersonalized, favorites, userRatings, becauseRows]);
+
   return (
     <>
-      {rows.map(({ title, personalizedTitle, terms, minScore }) => {
+      {orderedEntries.map((entry) => {
+        if (entry.kind === "because") {
+          const { key, seedTitle, items } = entry.data;
+          return (
+            <CatalogRow key={`because-${key}`} title={`Because you liked ${seedTitle}`} items={items} />
+          );
+        }
+
+        const { title, personalizedTitle, terms, minScore } = entry.row;
         let items: MediaItem[];
         let isPersonalizedRow = isPersonalized;
 

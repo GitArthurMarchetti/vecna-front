@@ -8,7 +8,7 @@ This project runs **Next.js 16.2.6** with **React 19.2.4** — both are post-tra
 
 # Vecna — Frontend
 
-Vecna is a real-time media recommendation engine that suggests films, TV series, and games based on the user's in-session browsing behavior. It exposes the vector math behind every recommendation (cosine similarity scores, weighted graphs) so users can understand and tune their own discovery algorithm.
+Vecna is a real-time movie recommendation engine that suggests films based on the user's in-session browsing behavior. It exposes the vector math behind every recommendation (cosine similarity scores, a PCA-projected vector space) so users can understand and tune their own discovery algorithm.
 
 There is no authentication. The session is ephemeral and lives in `sessionStorage`. No user data is persisted.
 
@@ -21,18 +21,19 @@ User interactions (clicks, views, interest marks)
         │
         ▼
 Frontend (Next.js) — maintains session item IDs in sessionStorage
-        │  POST /session/recommend  { itemIds: string[] }
+        │  POST /recommendations/session/recommend  { itemIds: string[], w1, w2, ... }
         ▼
-Backend (Java 21 / Spring Boot 3)
+Backend (Java 17 / Spring Boot 4)
   ├── Computes a weighted average interest vector from the session IDs
   ├── Runs K-Nearest Neighbors query via pgvector (cosine similarity)
   └── Returns { items[], mathMetadata: { score, distance, weights }[] }
         │
         ▼
-Frontend renders catalog + Math View (D3.js / React Force Graph)
+Frontend renders catalog + Math View (hand-rolled SVG scatter plot,
+fed by GET /recommendations/{id}/space's PCA-reduced 2D projection)
 ```
 
-**Embeddings** are generated server-side by LangChain4j from concatenated `genres + tags + synopsis`. They are stored in PostgreSQL (Supabase) using the `pgvector` extension.
+**Embeddings** are generated server-side by LangChain4j from concatenated genres + summary. They are stored in PostgreSQL (Supabase) using the `pgvector` extension.
 
 The similarity formula is cosine similarity:
 
@@ -57,7 +58,7 @@ where `w1` and `w2` are user-controlled bias sliders exposed in the UI.
 | Framework | Next.js 16 (App Router) |
 | Language | TypeScript (strict) |
 | Styling | Tailwind CSS v4 |
-| Graph/viz | D3.js or React Force Graph |
+| Graph/viz | Hand-rolled SVG (Math View) |
 | State | `sessionStorage` + React context (no auth, no persistence) |
 | Hosting | Vercel |
 
@@ -65,13 +66,13 @@ where `w1` and `w2` are user-controlled bias sliders exposed in the UI.
 
 | Concern | Choice |
 |---|---|
-| Runtime | Java 21 / Spring Boot 3 |
+| Runtime | Java 17 / Spring Boot 4 |
 | AI/Embeddings | LangChain4j |
 | Database | PostgreSQL + pgvector (Supabase) |
 | Containerization | Docker |
-| Hosting | AWS |
+| Hosting | Render |
 
-Backend is a separate service (Java 21 / Spring Boot 3 / Docker / AWS) — do not attempt to run or modify it from this repo.
+Backend is a separate service (Java 17 / Spring Boot 4 / Docker / Render) — do not attempt to run or modify it from this repo.
 
 ---
 
@@ -79,24 +80,19 @@ Backend is a separate service (Java 21 / Spring Boot 3 / Docker / AWS) — do no
 
 **Session state** — The frontend tracks which items the user interacted with (IDs only). On each meaningful interaction the IDs are sent to the backend, which computes the average interest vector and returns recommendations. The frontend never holds or computes vectors.
 
-**Math View** — A dedicated UI mode that renders cosine similarity scores and a force-directed graph where node distance reflects vector distance. Fed directly by the `mathMetadata` fields in the API response.
+**Math View** — A dedicated UI mode that renders cosine similarity scores and a PCA-projected 2D scatter plot (`GET /recommendations/{id}/space`) where point distance reflects vector distance. Fed directly by the `mathMetadata` and vector-space fields in the API responses.
 
-**Ghost Rating Engine** — The backend fuses global API ratings (TMDB/IGDB) with ephemeral session signals to produce a session-adjusted quality score. The frontend receives the final merged score; it does not compute this itself.
+**Bias sliders** — The UI exposes `w1` (embedding similarity weight) and `w2` (quality rating weight). These are sent as parameters in the recommendation request. Default: `w1=0.7, w2=0.3`.
 
-**Cross-media recommendations** — Films, series, and games share the same vector space. A user interacting with sci-fi films can receive game suggestions with similar thematic embeddings.
-
-**Bias sliders** — The UI exposes `w1` (thematic similarity weight) and `w2` (quality rating weight). These are sent as parameters in the recommendation request. Default: `w1=0.7, w2=0.3`.
-
-**Synthetic context vector** — The backend returns a single resultant vector (the session average) for the frontend to use in Math View visualizations. The frontend never receives or stores the individual item vectors.
+**PCA projection** — The backend reduces each item's 384-dimensional embedding to 2D coordinates (`projX`, `projY`) via PCA for Math View rendering. The frontend never receives or stores the raw high-dimensional vectors.
 
 ---
 
 ## External APIs
 
-- **TMDB** — Films and TV series metadata (handled backend-side; frontend only consumes the normalized JSON from the backend).
-- **IGDB** — Games metadata (same pattern).
+- **TMDB** — Movie metadata (handled backend-side; frontend only consumes the normalized JSON from the backend).
 
-The frontend does **not** call TMDB or IGDB directly. All external API calls happen in the Java backend.
+The frontend does **not** call TMDB directly. All external API calls happen in the Java backend.
 
 ---
 
@@ -107,4 +103,4 @@ The frontend does **not** call TMDB or IGDB directly. All external API calls hap
 - Session state must go through `sessionStorage`, never `localStorage` (session is intentionally ephemeral).
 - No user authentication, no cookie-based sessions, no JWT handling in the frontend.
 - Performance target: recommendation response < 300 ms end-to-end. Avoid any frontend logic that blocks rendering while waiting for the recommendation API.
-- Free-tier first: avoid third-party services that would add cost (Vercel + Supabase + AWS Free Tier are already chosen).
+- Free-tier first: avoid third-party services that would add cost (Vercel + Supabase + Render free tiers are already chosen).

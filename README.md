@@ -1,36 +1,46 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Vecna
 
-## Getting Started
+Vecna is a movie recommendation engine that exposes its own math. Instead of hiding recommendations behind a black box, it shows the vector similarity scores, the PCA-projected embedding space, and lets you tune the weighting between thematic similarity and quality rating in real time.
 
-First, run the development server:
+This is the frontend (Next.js). The recommendation API lives in a separate repo: [vecna-api](https://github.com/GitArthurMarchetti/vecna-api).
+
+## What it does
+
+- Browse a movie catalog backed by real embeddings (`all-MiniLM-L6-v2`, 384 dimensions) generated from each title's genres and synopsis.
+- Mark items as liked during a session to get personalized recommendations, computed as a weighted average of your session's interest vector.
+- Tune the recommendation formula yourself with `w1` (embedding similarity) / `w2` (quality rating) bias sliders.
+- Open **Math View** to see the PCA-reduced 2D projection of the embedding space and the exact cosine-distance math behind each suggestion.
+
+No login, no tracking, no persisted user data — session state lives entirely in `sessionStorage` and disappears when the tab closes.
+
+## Tech stack
+
+| Concern | Choice |
+|---|---|
+| Framework | Next.js 16 (App Router) |
+| Language | TypeScript (strict) |
+| Styling | Tailwind CSS v4 |
+| Visualization | Hand-rolled SVG (Math View) |
+| State | `sessionStorage` + React context |
+| Hosting | Vercel |
+
+Backend: Java 17 / Spring Boot 4, PostgreSQL + pgvector (Supabase), LangChain4j for embeddings, deployed on Render. See [vecna-api](https://github.com/GitArthurMarchetti/vecna-api) for details.
+
+## Running locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Runs on `http://localhost:3000` and expects the backend at `http://localhost:8080` (set via `NEXT_PUBLIC_API_URL` in `.env.local`, see `.env.example`).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Project structure
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+app/
+  page.tsx, layout.tsx     — home/catalog and root layout
+  movies/, genre/, search/ — route segments
+  components/              — MediaCard, CatalogRow, Hero, MathView, ...
+  lib/                     — api.ts (backend client), session-context.tsx
+```

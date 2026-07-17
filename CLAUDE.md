@@ -40,5 +40,5 @@ Version 4 — uses `@tailwindcss/postcss` and the new CSS-first config. There is
 - No error handling for scenarios that cannot happen.
 - No feature flags or backwards-compat shims.
 - Prefer editing existing files over creating new ones.
-- Do not call TMDB or IGDB APIs from the frontend — those are backend concerns.
+- Do not call TMDB directly from the frontend — that's a backend concern.
 - Do not introduce any authentication or persistent storage; session state lives in `sessionStorage` only.

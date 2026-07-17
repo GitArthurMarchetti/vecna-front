@@ -10,7 +10,6 @@ export type RowConfig = {
   title: string;
   personalizedTitle?: string;
   terms?: string[];
-  minScore?: number; // minimum match score (0–1) to appear in this row when personalized
 };
 
 type BecauseRow = {
@@ -33,6 +32,7 @@ type Props = {
 const MAX_SEEDS = 5;
 const MIN_ITEMS = 4;
 const MAX_BECAUSE_ROWS = 3;
+const RECOMMENDED_ROW_SIZE = 20;
 
 // Given a recommended film, return the title of the favorite with the most genre overlap.
 function findBestReason(rec: MediaItem, favorites: MediaItem[], userRatings: Record<string, number>): string | null {
@@ -264,16 +264,13 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
           );
         }
 
-        const { title, personalizedTitle, terms, minScore } = entry.row;
+        const { title, personalizedTitle, terms } = entry.row;
         let items: MediaItem[];
         let isPersonalizedRow = isPersonalized;
 
         if (!terms) {
-          // "Recommended for You" — only personalized items, with score filter
-          items = isPersonalized ? recs! : defaultItems;
-          if (isPersonalized && minScore != null) {
-            items = items.filter((item) => (scoreMap[item.id] ?? 0) >= minScore);
-          }
+          // "Recommended for You" — top personalized matches, always a full row
+          items = isPersonalized ? recs!.slice(0, RECOMMENDED_ROW_SIZE) : defaultItems;
         } else {
           // Genre row — try personalized first, fall back to default catalog
           const personalizedItems = isPersonalized ? byGenre(recs!, ...terms) : [];

@@ -4,7 +4,7 @@ import Hero from "./components/Hero";
 import { getFeatured, getMediaPage } from "./lib/api";
 
 const ROWS: RowConfig[] = [
-  { title: "Trending",         personalizedTitle: "Recommended for You", minScore: 0.80                    },
+  { title: "Trending",         personalizedTitle: "Recommended for You"                                    },
   { title: "Action",           personalizedTitle: "Action Picks",        terms: ["action"]                   },
   { title: "Adventure",        personalizedTitle: "Adventure Picks",     terms: ["adventure"]                },
   { title: "Science Fiction",  personalizedTitle: "Sci-Fi Picks",        terms: ["science fiction", "sci-fi"] },

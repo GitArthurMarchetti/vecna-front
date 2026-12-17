@@ -4,6 +4,8 @@ Vecna is a movie recommendation engine that exposes its own math. Instead of hid
 
 This is the frontend (Next.js). The recommendation API lives in a separate repo: [vecna-api](https://github.com/GitArthurMarchetti/vecna-api).
 
+**Live:** [vecna-front.vercel.app](https://vecna-front.vercel.app)
+
 ## What it does
 
 - Browse a movie catalog backed by real embeddings (`all-MiniLM-L6-v2`, 384 dimensions) generated from each title's genres and synopsis.

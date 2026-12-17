@@ -1,3 +1,4 @@
+import CatalogUnavailable from "./components/CatalogUnavailable";
 import FavoriteRow from "./components/FavoriteRow";
 import PersonalizedRows, { type RowConfig } from "./components/PersonalizedRows";
 import Hero from "./components/Hero";
@@ -27,6 +28,7 @@ export default async function Home() {
     <div>
       <Hero movies={featured} />
       <section className="py-8 space-y-10 px-4 sm:px-6 md:px-10 lg:px-20 lg:py-12 lg:space-y-12">
+        {featured.length === 0 && all.length === 0 && <CatalogUnavailable />}
         <FavoriteRow />
         <PersonalizedRows rows={ROWS} defaultItems={all} />
       </section>

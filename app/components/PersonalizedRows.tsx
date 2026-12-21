@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sessionRecommend, getRecommendations, type MediaItem, type MathMetadata } from "@/app/lib/api";
 import { useSession } from "@/app/lib/session-context";
-import { byGenre, pickSeeds } from "@/app/lib/catalog";
+import { byGenre, pickSeeds, quality } from "@/app/lib/catalog";
 import CatalogRow from "./CatalogRow";
 import RecommendationStatus, { type UpdateResult } from "./RecommendationStatus";
 
@@ -33,6 +33,7 @@ type Props = {
 const MIN_ITEMS = 4;
 const MAX_BECAUSE_ROWS = 3;
 const RECOMMENDED_ROW_SIZE = 20;
+const DEFAULT_ROW_SIZE = 24;
 // Long enough for the update to be noticed when the API answers instantly.
 const MIN_UPDATE_MS = 700;
 
@@ -72,8 +73,7 @@ function rankItems(items: MediaItem[], meta: MathMetadata[], w1: number, w2: num
     .map((item) => {
       const m       = metaById.get(item.id);
       const sim     = m ? Math.max(0, 1 - m.distance) : 0.5;
-      const quality = (item.rating ?? 5) / 10;
-      return { item, raw: sim * (w1 / total) + quality * (w2 / total) };
+      return { item, raw: sim * (w1 / total) + (quality(item) / 10) * (w2 / total) };
     })
     .sort((a, b) => b.raw - a.raw);
 }
@@ -307,7 +307,7 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
 
         if (!terms) {
           // "Recommended for You" — top personalized matches, always a full row
-          items = isPersonalized ? recs!.slice(0, RECOMMENDED_ROW_SIZE) : defaultItems;
+          items = (isPersonalized ? recs! : defaultItems).slice(0, RECOMMENDED_ROW_SIZE);
         } else {
           // Genre row — try personalized first, fall back to default catalog
           const personalizedItems = isPersonalized ? byGenre(recs!, ...terms) : [];
@@ -315,7 +315,7 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
             items = personalizedItems;
           } else {
             // Not enough personalized items for this genre → show default catalog
-            items = byGenre(defaultItems, ...terms);
+            items = byGenre(defaultItems, ...terms).slice(0, DEFAULT_ROW_SIZE);
             isPersonalizedRow = false;
           }
         }

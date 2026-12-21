@@ -1,10 +1,10 @@
 import CatalogUnavailable from "@/app/components/CatalogUnavailable";
 import FavoriteRow from "@/app/components/FavoriteRow";
 import PersonalizedRows, { type RowConfig } from "@/app/components/PersonalizedRows";
-import { getMediaPage } from "@/app/lib/api";
+import { getDefaultItems } from "@/app/lib/default-rows";
 
 const ROWS: RowConfig[] = [
-  { title: "All Movies",       personalizedTitle: "Recommended Movies"   },
+  { title: "Top Rated Movies", personalizedTitle: "Recommended Movies"   },
   { title: "Action",           personalizedTitle: "Action Picks",         terms: ["action"]             },
   { title: "Adventure",        personalizedTitle: "Adventure Picks",      terms: ["adventure"]          },
   { title: "Science Fiction",  personalizedTitle: "Sci-Fi Picks",         terms: ["science fiction"]    },
@@ -18,8 +18,7 @@ const ROWS: RowConfig[] = [
 ];
 
 export default async function MoviesPage() {
-  const raw    = await getMediaPage("MOVIE", 0, 100);
-  const movies = raw.filter((m) => m.title);
+  const movies = await getDefaultItems(ROWS.flatMap((row) => row.terms ?? []));
 
   return (
     <div>

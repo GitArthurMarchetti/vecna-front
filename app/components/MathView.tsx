@@ -1,7 +1,7 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getFeatured, getVectorSpace, type MediaItem, type VectorSpaceItem, type VectorSpaceResponse } from "@/app/lib/api";
 import { pickSeeds } from "@/app/lib/catalog";
 import { useSession } from "@/app/lib/session-context";
@@ -95,16 +95,66 @@ function placeFilms(seed: VectorSpaceItem, items: VectorSpaceItem[]): MapPoint[]
   });
 }
 
-function ClosestFilms({ seed, items }: { seed: VectorSpaceItem; items: VectorSpaceItem[] }) {
-  const [activeId, setActiveId] = useState<string | null>(null);
+const COMMON_WORDS = new Set(["with", "that", "this", "from", "part", "volume", "film", "movie"]);
+
+// Same rule as the API: only words of 4 letters or more link two titles.
+function sharedTitleWords(a: string, b: string): string[] {
+  const words = (title: string) => title.replace(/[^a-z0-9 ]/gi, " ").split(/\s+/)
+    .filter((word) => word.length >= 4 && !COMMON_WORDS.has(word.toLowerCase()));
+  const other = new Set(words(b).map((word) => word.toLowerCase()));
+  return [...new Set(words(a))].filter((word) => other.has(word.toLowerCase()));
+}
+
+function Key({ children }: { children: ReactNode }) {
+  return <strong className="font-medium text-violet-400">{children}</strong>;
+}
+
+function KeyList({ words }: { words: string[] }) {
+  return words.map((word, index) => (
+    <Fragment key={word}>
+      {index > 0 && (index === words.length - 1 ? " and " : ", ")}
+      <Key>{word}</Key>
+    </Fragment>
+  ));
+}
+
+function MatchReason({ seed, item, favoriteIds }: {
+  seed: VectorSpaceItem; item: VectorSpaceItem; favoriteIds: Set<string>;
+}) {
+  const genres = item.genres.filter((genre) => seed.genres.includes(genre));
+  const words = sharedTitleWords(item.title, seed.title);
+  const suggested = favoriteIds.has(seed.id) && !favoriteIds.has(item.id) && genres.length > 0;
+
+  return (
+    <p>
+      <Key>{item.title}</Key>{" "}
+      {suggested ? "matches your taste because you saved" : "is close to"}{" "}
+      <Key>{seed.title}</Key>. Their stories are <Key>{percent(item.similarity ?? 0)}</Key> alike.{" "}
+      {genres.length > 0
+        ? <>They share <KeyList words={genres} />. </>
+        : "But they share no genre, so Vecna rarely suggests it. "}
+      {words.length > 0 && <>Both titles include <KeyList words={words} />. </>}
+      {!!item.rating && <>It is rated <Key>{item.rating.toFixed(1)}</Key> out of 10.</>}
+      {favoriteIds.has(item.id) && " You already saved it."}
+    </p>
+  );
+}
+
+function ClosestFilms({ seed, items, favoriteIds }: {
+  seed: VectorSpaceItem; items: VectorSpaceItem[]; favoriteIds: Set<string>;
+}) {
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const points = placeFilms(seed, items);
-  const active = points.find(({ item }) => item.id === activeId);
+  const selected = points.find(({ item }) => item.id === selectedId);
+  const active = points.find(({ item }) => item.id === hoveredId) ?? selected;
+  const toggle = (id: string) => setSelectedId((current) => (current === id ? null : id));
 
   return (
     <div>
       <div className="relative">
-        <svg viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} className="block w-full" role="img"
-          aria-label={`Films around ${seed.title}. The closest ones are listed below.`}>
+        <svg viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} className="block w-full" role="group"
+          aria-label={`Films around ${seed.title}`}>
           <circle cx={MAP_CENTER} cy={MAP_CENTER} r={OUTER_RADIUS} className="fill-white/[0.03]" />
           {active && (
             <line x1={MAP_CENTER} y1={MAP_CENTER} x2={active.x} y2={active.y} className="stroke-violet-400/60" />
@@ -116,12 +166,21 @@ function ClosestFilms({ seed, items }: { seed: VectorSpaceItem; items: VectorSpa
           {points.map(({ item, rank, x, y }) => {
             const top = rank <= TOP_FILMS;
             return (
-              <g key={item.id} data-film={rank}
-                onPointerEnter={() => setActiveId(item.id)}
-                onPointerLeave={(e) => { if (e.pointerType === "mouse") setActiveId(null); }}>
-                <circle cx={x} cy={y} r={14} fill="transparent" />
+              <g key={item.id} data-film={rank} role="button" tabIndex={0}
+                aria-label={item.title} aria-pressed={item.id === selectedId}
+                className="group cursor-pointer outline-none"
+                onClick={() => toggle(item.id)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  e.preventDefault();
+                  toggle(item.id);
+                }}
+                onPointerEnter={(e) => { if (e.pointerType === "mouse") setHoveredId(item.id); }}
+                onPointerLeave={() => setHoveredId(null)}>
+                <circle cx={x} cy={y} r={14} fill="transparent" strokeWidth={1.5}
+                  className={item.id === selectedId ? "stroke-white" : "group-focus-visible:stroke-white/60"} />
                 <circle cx={x} cy={y} r={top ? 10 : 4}
-                  className={top ? "fill-violet-400" : item.id === activeId ? "fill-white" : "fill-zinc-600"} />
+                  className={top ? "fill-violet-400" : item.id === active?.item.id ? "fill-white" : "fill-zinc-600"} />
                 {top && (
                   <text x={x} y={y + 4} textAnchor="middle" fontSize={11} className="fill-black font-semibold">{rank}</text>
                 )}
@@ -140,14 +199,23 @@ function ClosestFilms({ seed, items }: { seed: VectorSpaceItem; items: VectorSpa
         )}
       </div>
 
+      <div aria-live="polite" className="mt-5 min-h-30 sm:min-h-24 text-sm leading-relaxed text-white">
+        {selected
+          ? <MatchReason seed={seed} item={selected.item} favoriteIds={favoriteIds} />
+          : <p className="text-center text-zinc-400">Select a film to see why it is here.</p>}
+      </div>
+
       <ol className="mt-4">
         {points.slice(0, TOP_FILMS).map(({ item, rank }) => (
-          <li key={item.id}
-            onPointerEnter={() => setActiveId(item.id)} onPointerLeave={() => setActiveId(null)}
-            className="flex items-baseline gap-3 py-2 text-sm">
-            <span className="text-violet-400 font-semibold tabular-nums">{rank}</span>
-            <span className="text-white truncate">{item.title}</span>
-            <span className="text-zinc-400 tabular-nums ml-auto">{percent(item.similarity ?? 0)}</span>
+          <li key={item.id}>
+            <button onClick={() => toggle(item.id)} aria-pressed={item.id === selectedId}
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") setHoveredId(item.id); }}
+              onPointerLeave={() => setHoveredId(null)}
+              className="flex w-full items-baseline gap-3 py-2 text-left text-sm">
+              <span className="text-violet-400 font-semibold tabular-nums">{rank}</span>
+              <span className="text-white truncate">{item.title}</span>
+              <span className="text-zinc-400 tabular-nums ml-auto">{percent(item.similarity ?? 0)}</span>
+            </button>
           </li>
         ))}
       </ol>
@@ -385,7 +453,8 @@ export default function MathView({ open, onClose }: Props) {
             {loading || !space ? (
               <MapPlaceholder active={open} failed={failed} onRetry={() => setFailedFor(null)} />
             ) : (
-              <ClosestFilms key={space.seed.id} seed={space.seed} items={space.items} />
+              <ClosestFilms key={space.seed.id} seed={space.seed} items={space.items}
+                favoriteIds={new Set(favorites.map((film) => film.id))} />
             )}
           </Step>
 

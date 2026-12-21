@@ -22,7 +22,7 @@ export type MediaPage = {
 export async function getFeatured(): Promise<MediaItem[]> {
   try {
     const res = await fetch(`${API_BASE}/media/featured`, {
-      next: { revalidate: 86400 },
+      next: { revalidate: 3600 },
     });
     if (!res.ok) return [];
     return res.json();

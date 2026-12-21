@@ -21,7 +21,9 @@ export type MediaPage = {
 
 export async function getFeatured(): Promise<MediaItem[]> {
   try {
-    const res = await fetch(`${API_BASE}/media/featured`, {
+    // The day in the URL gives each daily selection its own cache entry.
+    const day = new Date().toISOString().slice(0, 10);
+    const res = await fetch(`${API_BASE}/media/featured?day=${day}`, {
       next: { revalidate: 3600 },
     });
     if (!res.ok) return [];

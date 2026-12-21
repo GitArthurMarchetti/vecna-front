@@ -96,21 +96,19 @@ export async function searchMedia(q: string): Promise<MediaItem[]> {
   }
 }
 
-export async function getMediaPage(
-  type: "MOVIE",
-  page = 0,
-  size = 20
-): Promise<MediaItem[]> {
+// Best rated first, for one genre or for the whole catalog.
+export async function getBestRated(
+  { genre, page = 0, size = 24 }: { genre?: string; page?: number; size?: number } = {}
+): Promise<MediaPage | null> {
   try {
-    const params = new URLSearchParams({ type, page: String(page), size: String(size) });
+    const params = new URLSearchParams({ sort: "rating", page: String(page), size: String(size) });
+    if (genre) params.set("genre", genre);
     const res = await fetch(`${API_BASE}/media?${params}`, {
       next: { revalidate: 300 },
     });
-    if (!res.ok) return [];
-    const data: MediaPage = await res.json();
-    return data.content;
+    return res.ok ? await res.json() : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -144,12 +142,8 @@ export async function getVectorSpace(id: string, limit = 20): Promise<VectorSpac
 
 export async function getGenres(): Promise<string[]> {
   try {
-    const movies = await getMediaPage("MOVIE", 0, 100);
-    const set = new Set<string>();
-    for (const item of movies) {
-      for (const g of item.genres) if (g) set.add(g);
-    }
-    return Array.from(set).sort();
+    const res = await fetch(`${API_BASE}/media/genres`, { next: { revalidate: 3600 } });
+    return res.ok ? await res.json() : [];
   } catch {
     return [];
   }

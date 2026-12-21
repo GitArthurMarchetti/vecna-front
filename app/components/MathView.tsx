@@ -379,7 +379,7 @@ export default function MathView({ open, onClose }: Props) {
     if (!seedId || !open) return;
     if (loadedFor === seedId || failed) return;
     const controller = new AbortController();
-    loadWithRetry(() => getVectorSpace(seedId, 200), controller.signal).then((res) => {
+    loadWithRetry(() => getVectorSpace(seedId, MAP_FILMS), controller.signal).then((res) => {
       if (controller.signal.aborted) return;
       if (!res) {
         setFailedFor(seedId);

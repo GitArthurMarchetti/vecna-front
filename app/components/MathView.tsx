@@ -1,580 +1,220 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { getFeatured, getVectorSpace, type MediaItem, type VectorSpaceItem, type VectorSpaceResponse } from "@/app/lib/api";
+import { pickSeeds } from "@/app/lib/catalog";
 import { useSession } from "@/app/lib/session-context";
 
-// ─── Cartesian Plane ──────────────────────────────────────────────────────────
-
-const PAD = { top: 48, right: 48, bottom: 48, left: 52 };
-const GRID_DIVS = 8;
-
-type Tooltip = { x: number; y: number; item: VectorSpaceItem; isSeed: boolean };
-
-function CartesianPlane({
-  seed,
-  items,
-  favoriteIds,
-}: {
-  seed: VectorSpaceItem;
-  items: VectorSpaceItem[];
-  favoriteIds: Set<string>;
+function Step({ number, title, text, children }: {
+  number: number; title: string; text: string; children: ReactNode;
 }) {
-  const wrapRef    = useRef<HTMLDivElement>(null);
-  const svgRef     = useRef<SVGSVGElement>(null);
-  const [width, setWidth]     = useState(560);
-  const [tooltip, setTooltip] = useState<Tooltip | null>(null);
-  const [tf, setTf]           = useState({ scale: 1, tx: 0, ty: 0 });
-  const [dragging, setDragging] = useState(false);
-  const isDragging  = useRef(false);
-  const dragStart   = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
-
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.floor(e.contentRect.width)));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const el = svgRef.current;
-    if (!el) return;
-    const handler = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
-      setTf((prev) => {
-        const s = Math.max(1, Math.min(10, prev.scale * factor));
-        return { scale: s, tx: mx - (mx - prev.tx) * (s / prev.scale), ty: my - (my - prev.ty) * (s / prev.scale) };
-      });
-    };
-    el.addEventListener("wheel", handler, { passive: false });
-    return () => el.removeEventListener("wheel", handler);
-  }, []);
-
-  const height = Math.min(Math.round(width * 0.9), 520);
-  const innerW = width  - PAD.left - PAD.right;
-  const innerH = height - PAD.top  - PAD.bottom;
-
-  const all   = [seed, ...items];
-  const rawXs = all.map((i) => i.projX);
-  const rawYs = all.map((i) => i.projY);
-  const dMinX = Math.min(...rawXs), dMaxX = Math.max(...rawXs);
-  const dMinY = Math.min(...rawYs), dMaxY = Math.max(...rawYs);
-  const exX   = (dMaxX - dMinX) * 0.12 || 0.5;
-  const exY   = (dMaxY - dMinY) * 0.12 || 0.5;
-  const minX  = dMinX - exX, maxX = dMaxX + exX;
-  const minY  = dMinY - exY, maxY = dMaxY + exY;
-  const rangeX = maxX - minX;
-  const rangeY = maxY - minY;
-
-  const sx = (v: number) => PAD.left + ((v - minX) / rangeX) * innerW;
-  const sy = (v: number) => PAD.top  + (1 - (v - minY) / rangeY) * innerH;
-
-  const visMinX = minX + ((PAD.left - tf.tx) / tf.scale - PAD.left) / innerW * rangeX;
-  const visMaxX = minX + ((PAD.left + innerW - tf.tx) / tf.scale - PAD.left) / innerW * rangeX;
-  const visMaxY = minY + (1 - ((PAD.top - tf.ty) / tf.scale - PAD.top) / innerH) * rangeY;
-  const visMinY = minY + (1 - ((PAD.top + innerH - tf.ty) / tf.scale - PAD.top) / innerH) * rangeY;
-
-  const xTicks = Array.from({ length: GRID_DIVS + 1 }, (_, i) => ({
-    val: visMinX + (visMaxX - visMinX) * i / GRID_DIVS,
-    px:  PAD.left + innerW * i / GRID_DIVS,
-  }));
-  const yTicks = Array.from({ length: GRID_DIVS + 1 }, (_, i) => ({
-    val: visMaxY - (visMaxY - visMinY) * i / GRID_DIVS,
-    py:  PAD.top + innerH * i / GRID_DIVS,
-  }));
-
-  const axisX = (minX <= 0 && maxX >= 0) ? sx(0) : PAD.left;
-  const axisY = (minY <= 0 && maxY >= 0) ? sy(0) : PAD.top + innerH;
-
-  const favItems   = items.filter((i) => favoriteIds.has(i.id));
-  const crowdItems = items.filter((i) => !favoriteIds.has(i.id));
-
-  function onSvgMouseDown(e: React.MouseEvent<SVGSVGElement>) {
-    if (e.button !== 0) return;
-    isDragging.current = true;
-    setDragging(true);
-    dragStart.current = { x: e.clientX, y: e.clientY, tx: tf.tx, ty: tf.ty };
-  }
-  function onSvgMouseMove(e: React.MouseEvent<SVGSVGElement>) {
-    if (!isDragging.current) return;
-    setTooltip(null);
-    setTf((prev) => ({
-      ...prev,
-      tx: dragStart.current.tx + e.clientX - dragStart.current.x,
-      ty: dragStart.current.ty + e.clientY - dragStart.current.y,
-    }));
-  }
-  function onSvgMouseUp() { isDragging.current = false; setDragging(false); }
-
-  const cursor = dragging ? "grabbing" : tf.scale > 1 ? "grab" : "default";
-
   return (
-    <div ref={wrapRef} className="w-full relative select-none">
-      {tf.scale > 1.05 && (
-        <button
-          onClick={() => setTf({ scale: 1, tx: 0, ty: 0 })}
-          className="absolute top-1 right-1 z-10 text-[10px] text-zinc-400 hover:text-white bg-zinc-800/80 border border-white/10 rounded px-2 py-0.5 leading-tight"
-        >
-          reset
-        </button>
-      )}
+    <section>
+      <h3 className="text-base font-semibold text-white">
+        <span className="text-violet-400 mr-2">{number}</span>{title}
+      </h3>
+      <p className="text-sm text-zinc-400 mt-1 leading-relaxed">{text}</p>
+      <div className="mt-5">{children}</div>
+    </section>
+  );
+}
 
-      <svg
-        ref={svgRef}
-        width={width} height={height}
-        className="block"
-        style={{ cursor }}
-        onMouseDown={onSvgMouseDown}
-        onMouseMove={onSvgMouseMove}
-        onMouseUp={onSvgMouseUp}
-        onMouseLeave={() => { isDragging.current = false; setDragging(false); setTooltip(null); }}
-      >
-        <defs>
-          <filter id="glow-seed" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="7" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-          <filter id="glow-fav" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="4" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-          <clipPath id="plane-clip">
-            <rect x={PAD.left} y={PAD.top} width={innerW} height={innerH} />
-          </clipPath>
-        </defs>
-
-        <g clipPath="url(#plane-clip)">
-          <g transform={`translate(${tf.tx},${tf.ty}) scale(${tf.scale})`}>
-            {xTicks.map(({ px }, i) => {
-              const gx = (px - tf.tx) / tf.scale;
-              return <line key={`gx-${i}`} x1={gx} y1={PAD.top} x2={gx} y2={PAD.top + innerH}
-                stroke="rgba(255,255,255,0.04)" strokeWidth={1 / tf.scale} />;
-            })}
-            {yTicks.map(({ py }, i) => {
-              const gy = (py - tf.ty) / tf.scale;
-              return <line key={`gy-${i}`} x1={PAD.left} y1={gy} x2={PAD.left + innerW} y2={gy}
-                stroke="rgba(255,255,255,0.04)" strokeWidth={1 / tf.scale} />;
-            })}
-            <line x1={axisX} y1={PAD.top} x2={axisX} y2={PAD.top + innerH}
-              stroke="rgba(255,255,255,0.12)" strokeWidth={1 / tf.scale} />
-            <line x1={PAD.left} y1={axisY} x2={PAD.left + innerW} y2={axisY}
-              stroke="rgba(255,255,255,0.12)" strokeWidth={1 / tf.scale} />
-
-            {favItems.map((item) => {
-              const sim = item.similarity ?? 0;
-              return (
-                <line key={`edge-${item.id}`}
-                  x1={sx(seed.projX)} y1={sy(seed.projY)}
-                  x2={sx(item.projX)} y2={sy(item.projY)}
-                  stroke={`rgba(167,139,250,${0.15 + sim * 0.35})`}
-                  strokeWidth={1.5 / tf.scale}
-                  strokeDasharray={`${4 / tf.scale} ${3 / tf.scale}`}
-                />
-              );
-            })}
-
-            {crowdItems.map((item) => {
-              const cx = sx(item.projX), cy = sy(item.projY);
-              return (
-                <g key={item.id} style={{ cursor: "pointer" }}
-                  onMouseEnter={(e) => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
-                  onMouseMove={(e)  => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
-                  onMouseLeave={() => setTooltip(null)}
-                >
-                  <circle cx={cx} cy={cy} r={8 / tf.scale} fill="transparent" />
-                  <circle cx={cx} cy={cy} r={3 / tf.scale} fill="#7c3aed" fillOpacity={0.38} />
-                </g>
-              );
-            })}
-
-            {favItems.map((item) => {
-              const cx = sx(item.projX), cy = sy(item.projY);
-              const label = item.title.length > 16 ? item.title.slice(0, 15) + "…" : item.title;
-              const s = tf.scale;
-              return (
-                <g key={item.id} style={{ cursor: "pointer" }}
-                  onMouseEnter={(e) => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
-                  onMouseMove={(e)  => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item, isSeed: false }); }}
-                  onMouseLeave={() => setTooltip(null)}
-                >
-                  <circle cx={cx} cy={cy} r={20 / s} fill="none" stroke="rgba(167,139,250,0.15)" strokeWidth={1 / s} strokeDasharray={`${4/s} ${3/s}`} />
-                  <circle cx={cx} cy={cy} r={13 / s} fill="none" stroke="rgba(167,139,250,0.3)" strokeWidth={1 / s} />
-                  <circle cx={cx} cy={cy} r={8 / s} fill="#a78bfa" filter="url(#glow-fav)" />
-                  <text x={cx} y={cy - 24 / s} textAnchor="middle" fontSize={9 / s} fontWeight="600"
-                    fill="rgba(220,200,255,0.92)" style={{ pointerEvents: "none" }}>{label}</text>
-                  <text x={cx} y={cy - 14 / s} textAnchor="middle" fontSize={7 / s}
-                    fill="rgba(167,139,250,0.5)" style={{ pointerEvents: "none" }}>
-                    {item.similarity != null ? `${Math.round(item.similarity * 100)}% sim` : "favorited"}
-                  </text>
-                </g>
-              );
-            })}
-
-            {(() => {
-              const cx = sx(seed.projX), cy = sy(seed.projY);
-              const s = tf.scale;
-              return (
-                <g style={{ cursor: "pointer" }}
-                  onMouseEnter={(e) => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item: seed, isSeed: true }); }}
-                  onMouseMove={(e)  => { if (!isDragging.current) setTooltip({ x: e.clientX, y: e.clientY, item: seed, isSeed: true }); }}
-                  onMouseLeave={() => setTooltip(null)}
-                >
-                  <circle cx={cx} cy={cy} r={32 / s} fill="rgba(167,139,250,0.05)" stroke="rgba(167,139,250,0.10)" strokeWidth={1 / s} />
-                  <circle cx={cx} cy={cy} r={21 / s} fill="rgba(167,139,250,0.08)" stroke="rgba(167,139,250,0.22)" strokeWidth={1 / s} />
-                  <circle cx={cx} cy={cy} r={12 / s} fill="#a78bfa" filter="url(#glow-seed)" />
-                  <text x={cx} y={cy - 38 / s} textAnchor="middle" fontSize={10 / s} fontWeight="700"
-                    fill="rgba(196,181,253,0.95)" style={{ pointerEvents: "none" }}>
-                    {seed.title.length > 20 ? seed.title.slice(0, 19) + "…" : seed.title}
-                  </text>
-                  <text x={cx} y={cy - 26 / s} textAnchor="middle" fontSize={7.5 / s}
-                    fill="rgba(167,139,250,0.5)" style={{ pointerEvents: "none" }}>seed</text>
-                </g>
-              );
-            })()}
-          </g>
-        </g>
-
-        <rect x={PAD.left} y={PAD.top} width={innerW} height={innerH}
-          fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth={1} />
-
-        {xTicks.filter((_, i) => i % 2 === 0).map(({ val, px }, i) => (
-          <text key={`tx-${i}`} x={px} y={PAD.top + innerH + 16}
-            textAnchor="middle" fontSize={8} fill="rgba(255,255,255,0.16)">
-            {val.toFixed(2)}
-          </text>
-        ))}
-        {yTicks.filter((_, i) => i % 2 === 0).map(({ val, py }, i) => (
-          <text key={`ty-${i}`} x={PAD.left - 8} y={py + 3}
-            textAnchor="end" fontSize={8} fill="rgba(255,255,255,0.16)">
-            {val.toFixed(2)}
-          </text>
-        ))}
-
-        <text x={PAD.left + innerW / 2} y={height - 6}
-          textAnchor="middle" fontSize={9} fill="rgba(255,255,255,0.2)" fontStyle="italic">
-          PCA Component 1
-        </text>
-        <text x={12} y={PAD.top + innerH / 2}
-          textAnchor="middle" fontSize={9} fill="rgba(255,255,255,0.2)" fontStyle="italic"
-          transform={`rotate(-90, 12, ${PAD.top + innerH / 2})`}>
-          PCA Component 2
-        </text>
-
-        {tf.scale > 1.05 && (
-          <text x={PAD.left + innerW - 4} y={PAD.top + 14}
-            textAnchor="end" fontSize={9} fill="rgba(167,139,250,0.5)">
-            {tf.scale.toFixed(1)}×
-          </text>
-        )}
-      </svg>
-
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 mt-2 px-1">
-        <LegendItem color="#a78bfa" label="Seed" ring />
-        <LegendItem color="#a78bfa" label="Favorited" ring dashed />
-        <LegendItem color="#7c3aed" label="Movie" />
-        <span className="text-[10px] text-zinc-600 ml-auto hidden sm:block">
-          {items.length + 1} items · pos = PCA(384-dim embedding)
-        </span>
-      </div>
-
-      {tooltip && typeof window !== "undefined" && createPortal(
-        <div
-          className="fixed z-[90] pointer-events-none bg-zinc-900/96 border border-white/10 rounded-xl px-3 py-2.5 text-xs shadow-2xl"
-          style={{ left: tooltip.x + 14, top: tooltip.y - 10 }}
-        >
-          <p className="text-white font-semibold leading-snug">{tooltip.item.title}</p>
-          {tooltip.isSeed ? (
-            <p className="text-violet-400 mt-0.5 text-[10px] uppercase tracking-wide">Seed</p>
-          ) : (
-            <>
-              {tooltip.item.similarity != null && (
-                <p className="text-violet-300 mt-1">
-                  similarity <span className="font-mono text-white">{Math.round(tooltip.item.similarity * 100)}%</span>
-                </p>
-              )}
-              <p className="text-zinc-400 mt-0.5">
-                rating <span className="font-mono text-white/70">{tooltip.item.rating?.toFixed(1) ?? "—"}</span>
-              </p>
-              <p className="mt-0.5 text-[10px] uppercase tracking-wide text-violet-400">
-                {tooltip.item.type}
-              </p>
-            </>
-          )}
-        </div>,
-        document.body
-      )}
+function Bar({ value }: { value: number }) {
+  return (
+    <div className="h-1 bg-white/10 rounded-full overflow-hidden">
+      <div className="h-full bg-violet-400 rounded-full transition-[width] duration-300"
+        style={{ width: `${value * 100}%` }} />
     </div>
   );
 }
 
-function LegendItem({ color, label, ring, dashed }: { color: string; label: string; ring?: boolean; dashed?: boolean }) {
-  return (
-    <div className="flex items-center gap-1.5">
-      <svg width="14" height="14" viewBox="0 0 14 14">
-        {ring && (
-          <circle cx="7" cy="7" r="6" fill="none" stroke={color}
-            strokeWidth="1.5" strokeOpacity="0.5" strokeDasharray={dashed ? "2 2" : undefined} />
-        )}
-        <circle cx="7" cy="7" r={ring ? 3.5 : 5} fill={color} fillOpacity={0.85} />
-      </svg>
-      <span className="text-[10px] text-zinc-500">{label}</span>
-    </div>
-  );
-}
+const percent = (value: number) => `${Math.round(value * 100)}%`;
 
-// ─── Taste Profile ────────────────────────────────────────────────────────────
+// ─── 1. Taste ─────────────────────────────────────────────────────────────────
 
-function TasteProfile({ favorites, userRatings }: { favorites: MediaItem[]; userRatings: Record<string, number> }) {
-  const influenced = favorites.map((fav) => {
-    const stars  = userRatings[fav.id] ?? 4;
-    const weight = Math.pow(stars / 3, 3);
-    return { fav, stars, weight };
-  }).sort((a, b) => b.weight - a.weight);
-
-  const maxWeight = Math.max(...influenced.map((i) => i.weight), 1);
-
-  // Weighted genre frequencies
-  const genreMap = new Map<string, number>();
-  for (const { fav, weight } of influenced) {
-    for (const g of fav.genres) {
-      genreMap.set(g, (genreMap.get(g) ?? 0) + weight);
-    }
-  }
-  let totalMass = 0;
-  genreMap.forEach((v) => { totalMass += v; });
-  const genres = Array.from(genreMap.entries())
-    .map(([genre, w]) => ({ genre, pct: totalMass > 0 ? w / totalMass : 0 }))
-    .sort((a, b) => b.pct - a.pct)
-    .slice(0, 8);
+function Taste({ favorites, userRatings }: { favorites: MediaItem[]; userRatings: Record<string, number> }) {
+  // Same rule as the API: unrated favorites count as 4 stars and weight grows with the cube.
+  const weighted = pickSeeds(favorites, userRatings)
+    .map((film) => ({ film, stars: userRatings[film.id], weight: ((userRatings[film.id] ?? 4) / 3) ** 3 }))
+    .sort((a, b) => b.weight - a.weight);
+  const total = weighted.reduce((sum, { weight }) => sum + weight, 0);
 
   return (
-    <div className="rounded-xl border border-white/6 bg-white/[0.018] px-4 py-4 space-y-5">
-      <p className="text-[10px] uppercase tracking-widest text-zinc-500">Your Taste Profile</p>
-
-      {/* Favorite influence */}
-      <div className="space-y-2.5">
-        <p className="text-xs text-zinc-400 leading-relaxed">
-          How much each favorited film pulls your interest vector. Rating is raised to the 3rd power — a 5★ film has <span className="text-violet-300">4.6× more influence</span> than a neutral film.
-        </p>
-        {influenced.map(({ fav, stars, weight }) => (
-          <div key={fav.id} className="flex items-center gap-2.5">
-            <p className="text-xs text-white/75 truncate flex-1 min-w-0">{fav.title}</p>
-            <span className="text-[10px] text-amber-400 shrink-0 tracking-tighter">{"★".repeat(stars)}{"☆".repeat(Math.max(0, 5 - stars))}</span>
-            <div className="w-20 h-1.5 bg-zinc-800 rounded-full overflow-hidden shrink-0">
-              <div className="h-full bg-violet-500 rounded-full transition-all duration-300"
-                style={{ width: `${(weight / maxWeight) * 100}%` }} />
-            </div>
-            <span className="text-[10px] text-violet-400 font-mono w-9 text-right shrink-0">
-              {weight.toFixed(1)}×
-            </span>
+    <ul className="space-y-4">
+      {weighted.map(({ film, stars, weight }) => (
+        <li key={film.id}>
+          <div className="flex items-baseline gap-3 text-sm mb-2">
+            <span className="text-white truncate">{film.title}</span>
+            {stars && <span className="text-zinc-400 shrink-0">{stars}★</span>}
+            <span className="text-zinc-400 tabular-nums ml-auto">{percent(weight / total)}</span>
           </div>
-        ))}
-      </div>
-
-      {/* Genre breakdown */}
-      {genres.length > 0 && (
-        <div className="space-y-2 pt-1 border-t border-white/5">
-          <p className="text-xs text-zinc-400 pt-1">Genre preference (weighted by rating)</p>
-          {genres.map(({ genre, pct }) => (
-            <div key={genre} className="flex items-center gap-2.5">
-              <span className="text-xs text-zinc-300 shrink-0 w-32 truncate">{genre}</span>
-              <div className="flex-1 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                <div className="h-full bg-violet-500/60 rounded-full transition-all duration-300"
-                  style={{ width: `${pct * 100}%` }} />
-              </div>
-              <span className="text-[10px] text-zinc-500 font-mono w-8 text-right shrink-0">
-                {Math.round(pct * 100)}%
-              </span>
-            </div>
-          ))}
-          <p className="text-[10px] text-zinc-600 pt-1">
-            Films covering your top genres rank higher. This signal has a fixed 25% weight in the score.
-          </p>
-        </div>
+          <Bar value={weight / total} />
+        </li>
+      ))}
+      {favorites.length > weighted.length && (
+        <li className="text-sm text-zinc-400">Only your {weighted.length} highest-rated films count.</li>
       )}
-    </div>
+    </ul>
   );
 }
 
-// ─── Nearest Movies Table ─────────────────────────────────────────────────────
+// ─── 2. Closest films ─────────────────────────────────────────────────────────
 
-function NearestMovies({ seed, items, favoriteIds }: { seed: VectorSpaceItem; items: VectorSpaceItem[]; favoriteIds: Set<string> }) {
-  const sorted = [...items]
-    .filter((i) => i.similarity != null)
+const MAP_SIZE = 400;
+const MAP_CENTER = MAP_SIZE / 2;
+const INNER_RADIUS = 78;
+const OUTER_RADIUS = 180;
+const MAP_FILMS = 24;
+const TOP_FILMS = 5;
+
+type MapPoint = { item: VectorSpaceItem; rank: number; x: number; y: number };
+
+// Distance from the center is the real similarity. The direction comes from the PCA projection,
+// evenly spread so that points never overlap.
+function placeFilms(seed: VectorSpaceItem, items: VectorSpaceItem[]): MapPoint[] {
+  const closest = items
+    .filter((item) => item.similarity != null)
     .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))
-    .slice(0, 12);
+    .slice(0, MAP_FILMS);
+  const best = closest[0]?.similarity ?? 1;
+  const range = best - (closest.at(-1)?.similarity ?? 0) || 1;
+  const direction = (item: VectorSpaceItem) =>
+    Math.atan2(item.projY - seed.projY, item.projX - seed.projX);
+  const byDirection = [...closest].sort((a, b) => direction(a) - direction(b));
+
+  return closest.map((item, index) => {
+    const angle = (byDirection.indexOf(item) / closest.length) * 2 * Math.PI;
+    const radius = INNER_RADIUS + ((best - (item.similarity ?? 0)) / range) * (OUTER_RADIUS - INNER_RADIUS);
+    return {
+      item,
+      rank: index + 1,
+      x: MAP_CENTER + Math.cos(angle) * radius,
+      y: MAP_CENTER - Math.sin(angle) * radius,
+    };
+  });
+}
+
+function ClosestFilms({ seed, items }: { seed: VectorSpaceItem; items: VectorSpaceItem[] }) {
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const points = placeFilms(seed, items);
+  const active = points.find(({ item }) => item.id === activeId);
 
   return (
-    <div className="rounded-xl border border-white/6 bg-white/[0.018] px-4 py-4 space-y-3">
-      <div>
-        <p className="text-[10px] uppercase tracking-widest text-zinc-500">Nearest in Vector Space</p>
-        <p className="text-xs text-zinc-600 mt-0.5">
-          Films with the smallest cosine distance to{" "}
-          <span className="text-violet-400">{seed.title}</span>
-        </p>
+    <div>
+      <div className="relative">
+        <svg viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`} className="block w-full" role="img"
+          aria-label={`Films around ${seed.title}. The closest ones are listed below.`}>
+          <circle cx={MAP_CENTER} cy={MAP_CENTER} r={OUTER_RADIUS} className="fill-white/[0.03]" />
+          {active && (
+            <line x1={MAP_CENTER} y1={MAP_CENTER} x2={active.x} y2={active.y} className="stroke-violet-400/60" />
+          )}
+          <circle cx={MAP_CENTER} cy={MAP_CENTER} r={9} className="fill-white" />
+          <text x={MAP_CENTER} y={MAP_CENTER + 28} textAnchor="middle" fontSize={13} className="fill-white font-medium">
+            {seed.title.length > 20 ? `${seed.title.slice(0, 19).trimEnd()}…` : seed.title}
+          </text>
+          {points.map(({ item, rank, x, y }) => {
+            const top = rank <= TOP_FILMS;
+            return (
+              <g key={item.id} data-film={rank}
+                onPointerEnter={() => setActiveId(item.id)}
+                onPointerLeave={(e) => { if (e.pointerType === "mouse") setActiveId(null); }}>
+                <circle cx={x} cy={y} r={14} fill="transparent" />
+                <circle cx={x} cy={y} r={top ? 10 : 4}
+                  className={top ? "fill-violet-400" : item.id === activeId ? "fill-white" : "fill-zinc-600"} />
+                {top && (
+                  <text x={x} y={y + 4} textAnchor="middle" fontSize={11} className="fill-black font-semibold">{rank}</text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+        {active && (
+          <p className="absolute z-10 pointer-events-none -translate-x-1/2 -translate-y-full max-w-48 truncate rounded-lg bg-zinc-800 px-2.5 py-1.5 text-xs text-white"
+            style={{
+              left: `${Math.min(76, Math.max(24, (active.x / MAP_SIZE) * 100))}%`,
+              top: `calc(${(active.y / MAP_SIZE) * 100}% - 16px)`,
+            }}>
+            {active.item.title}
+          </p>
+        )}
       </div>
 
-      <div>
-        <div className="grid grid-cols-[1fr_auto_44px_36px] gap-x-3 text-[10px] text-zinc-600 uppercase tracking-wider pb-1.5 border-b border-white/5">
-          <span>Film</span>
-          <span>Genres</span>
-          <span className="text-right">Sim</span>
-          <span className="text-right">★</span>
-        </div>
-        {sorted.map((item) => (
-          <div key={item.id} className={`grid grid-cols-[1fr_auto_44px_36px] gap-x-3 py-2 border-b border-white/[0.03] last:border-0 ${
-            favoriteIds.has(item.id) ? "text-violet-300" : "text-zinc-300"
-          }`}>
-            <span className="flex items-center gap-1.5 min-w-0">
-              {favoriteIds.has(item.id) && (
-                <span className="w-1.5 h-1.5 rounded-full bg-violet-400 shrink-0" />
-              )}
-              <span className="truncate text-xs">{item.title}</span>
-            </span>
-            <span className="flex flex-wrap gap-1 max-w-[130px]">
-              {(item.genres ?? []).slice(0, 2).map((g) => (
-                <span key={g} className="text-[9px] text-zinc-600 border border-zinc-700/40 rounded-full px-1.5 py-0.5 leading-tight whitespace-nowrap">
-                  {g}
-                </span>
-              ))}
-            </span>
-            <span className="text-right font-mono tabular-nums text-xs self-center">
-              <span className={`${(item.similarity ?? 0) >= 0.85 ? "text-violet-400" : (item.similarity ?? 0) >= 0.70 ? "text-violet-500/80" : "text-zinc-500"}`}>
-                {Math.round((item.similarity ?? 0) * 100)}%
-              </span>
-            </span>
-            <span className="text-right font-mono text-zinc-500 tabular-nums text-xs self-center">
-              {item.rating?.toFixed(1) ?? "—"}
-            </span>
-          </div>
+      <ol className="mt-4">
+        {points.slice(0, TOP_FILMS).map(({ item, rank }) => (
+          <li key={item.id}
+            onPointerEnter={() => setActiveId(item.id)} onPointerLeave={() => setActiveId(null)}
+            className="flex items-baseline gap-3 py-2 text-sm">
+            <span className="text-violet-400 font-semibold tabular-nums">{rank}</span>
+            <span className="text-white truncate">{item.title}</span>
+            <span className="text-zinc-400 tabular-nums ml-auto">{percent(item.similarity ?? 0)}</span>
+          </li>
         ))}
-      </div>
-
-      <p className="text-[10px] text-zinc-600">
-        <span className="inline-block w-1.5 h-1.5 rounded-full bg-violet-400 mr-1 align-middle" />
-        violet = in your favorites
-      </p>
+      </ol>
     </div>
   );
 }
 
-// ─── Scoring Breakdown ────────────────────────────────────────────────────────
+// ─── 3. Picks ───────────────────────────────────────────────────────────────
 
-function ScoringBreakdown({ w1, w2 }: { w1: number; w2: number }) {
-  const titleW  = 0.15;
-  const genreW  = 0.25;
-  const remaining = 1 - titleW - genreW;
-  const total = w1 + w2 || 1;
-  const ratio = w1 / total;
-  const embW  = ratio * remaining;
-  const qualW = (1 - ratio) * remaining;
+// Fixed in the API (RecommendationService.sessionRecommend). w1 and w2 split the rest.
+const GENRE_WEIGHT = 0.35;
+const TITLE_WEIGHT = 0.15;
 
+function Ranking({ w1, w2, onChange }: { w1: number; w2: number; onChange: (w2: number) => void }) {
+  const adjustable = 1 - GENRE_WEIGHT - TITLE_WEIGHT;
+  const storyWeight = adjustable * (w1 / (w1 + w2 || 1));
   const signals = [
-    { label: "Embedding Similarity", key: "sim", weight: embW, color: "bg-violet-500",     desc: "Cosine distance between 384-dim vectors. How semantically close a film is to your interest vector." },
-    { label: "Genre Preference",     key: "gen", weight: genreW, color: "bg-indigo-500",   desc: "How much a film's genres match your taste profile. Genres from 5★ favorites count 4.6× more." },
-    { label: "Franchise / Title",    key: "ttl", weight: titleW, color: "bg-purple-400",   desc: "Boost for films sharing key title words with your favorites. Gets \"Avengers: Endgame\" after liking \"Avengers\"." },
-    { label: "Quality Rating",       key: "qua", weight: qualW,  color: "bg-sky-500",      desc: "Film's catalog rating (0–10), normalized. Prevents recommending obscure content unless it's truly similar." },
+    { label: "Story",  text: "The plot is like the films you saved",    weight: storyWeight },
+    { label: "Genre",  text: "It shares your favorite genres",          weight: GENRE_WEIGHT },
+    { label: "Title",  text: "It is a sequel or from the same series",  weight: TITLE_WEIGHT },
+    { label: "Rating", text: "Other people rated it highly",            weight: adjustable - storyWeight },
   ];
 
   return (
-    <div className="rounded-xl border border-violet-500/15 bg-violet-500/[0.04] px-4 py-4 space-y-4">
-      <div>
-        <p className="text-[10px] uppercase tracking-widest text-violet-400/60">Scoring Breakdown</p>
-        <p className="text-xs text-zinc-500 mt-1">
-          Every candidate film gets a composite distance score. The film with the <span className="text-white">lowest total distance</span> ranks first.
-        </p>
-      </div>
-
-      {/* Formula */}
-      <div className="bg-black/40 rounded-lg px-3 py-2.5 text-xs font-mono leading-relaxed overflow-x-auto">
-        <span className="text-white">distance</span>
-        <span className="text-zinc-500"> = </span>
-        <span className="text-violet-400">(1−sim)</span><span className="text-zinc-500">×{embW.toFixed(2)}</span>
-        <span className="text-zinc-500"> + </span>
-        <span className="text-indigo-400">(1−genre)</span><span className="text-zinc-500">×{genreW.toFixed(2)}</span>
-        <span className="text-zinc-500"> + </span>
-        <span className="text-purple-400">(1−title)</span><span className="text-zinc-500">×{titleW.toFixed(2)}</span>
-        <span className="text-zinc-500"> + </span>
-        <span className="text-sky-400">(1−quality)</span><span className="text-zinc-500">×{qualW.toFixed(2)}</span>
-      </div>
-
-      {/* Signal bars */}
-      <div className="space-y-3">
-        {signals.map(({ label, key, weight, color, desc }) => (
-          <div key={key} className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-300">{label}</span>
-              <span className="font-mono text-zinc-400">{Math.round(weight * 100)}%</span>
+    <div>
+      <ul className="space-y-4">
+        {signals.map(({ label, text, weight }) => (
+          <li key={label}>
+            <div className="flex items-baseline gap-3 text-sm mb-2">
+              <span className="text-white">{label}</span>
+              <span className="text-zinc-400 truncate">{text}</span>
+              <span className="text-zinc-400 tabular-nums ml-auto">{percent(weight)}</span>
             </div>
-            <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-              <div className={`h-full ${color} rounded-full transition-all duration-500`}
-                style={{ width: `${weight * 100}%` }} />
-            </div>
-            <p className="text-[10px] text-zinc-600 leading-relaxed">{desc}</p>
-          </div>
+            <Bar value={weight} />
+          </li>
         ))}
-      </div>
+      </ul>
 
-      {/* Sliders */}
-      <div className="pt-2 border-t border-white/5 space-y-1">
-        <p className="text-[10px] text-zinc-600">
-          Adjust w1/w2 below to shift weight between Similarity and Quality. Genre (25%) and Franchise (15%) are always fixed.
-        </p>
-      </div>
+      <label className="block mt-8">
+        <span className="text-sm text-white">What matters more to you?</span>
+        <input type="range" min={0} max={1} step={0.1} value={w2}
+          aria-valuetext={`Story ${percent(storyWeight)}, rating ${percent(adjustable - storyWeight)}`}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="block w-full mt-3 accent-violet-400" />
+        <span className="flex justify-between text-sm text-zinc-400 mt-1.5">
+          <span>Similar story</span><span>Higher rating</span>
+        </span>
+      </label>
     </div>
   );
 }
 
-// ─── How Embeddings Work ──────────────────────────────────────────────────────
-
-function HowItWorks() {
+function Formula() {
   return (
-    <div className="rounded-xl border border-white/6 bg-white/[0.018] px-4 py-4 space-y-3">
-      <p className="text-[10px] uppercase tracking-widest text-zinc-500">How It Works</p>
-      <div className="space-y-3 text-xs text-zinc-500 leading-relaxed">
-        <div className="flex gap-3">
-          <span className="text-violet-400 font-bold shrink-0 mt-0.5">1</span>
-          <p>
-            <span className="text-zinc-300">Embeddings.</span>{" "}
-            Each film&apos;s genres and plot are encoded into a <span className="text-white">384-dimensional vector</span> by an AI model (all-MiniLM-L6-v2). Films with similar themes, mood and genre naturally cluster together in this space.
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <span className="text-violet-400 font-bold shrink-0 mt-0.5">2</span>
-          <p>
-            <span className="text-zinc-300">Interest vector.</span>{" "}
-            Your favorited films are averaged into a single vector — your &quot;taste centroid&quot;. Films you rated 5★ pull it <span className="text-violet-300">4.6× harder</span> than a neutral film (cubic rating scale: weight = (stars/3)³).
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <span className="text-violet-400 font-bold shrink-0 mt-0.5">3</span>
-          <p>
-            <span className="text-zinc-300">Cosine similarity.</span>{" "}
-            Every film in the catalog is compared to your interest vector using cosine distance: sim(A,B) = Σ(Aᵢ×Bᵢ) / (‖A‖×‖B‖). A result of 1.0 means identical direction in vector space; 0.0 means completely unrelated.
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <span className="text-violet-400 font-bold shrink-0 mt-0.5">4</span>
-          <p>
-            <span className="text-zinc-300">Genre reinforcement.</span>{" "}
-            The genre signal is computed separately from the embeddings, using only your highly-rated favorites. If you loved 3 action films and 1 romance, action gets 3× more weight in this signal.
-          </p>
-        </div>
-        <div className="flex gap-3">
-          <span className="text-violet-400 font-bold shrink-0 mt-0.5">5</span>
-          <p>
-            <span className="text-zinc-300">The chart.</span>{" "}
-            The 2D plot is a PCA projection of those 384 dimensions — the axes capture the two directions of greatest variance across the catalog. Proximity on the chart = semantic similarity.
-          </p>
-        </div>
+    <details className="text-sm text-zinc-400 leading-relaxed">
+      <summary className="cursor-pointer text-zinc-300 hover:text-white transition-colors">See the math</summary>
+      <div className="mt-3 space-y-3">
+        <p>
+          An AI model turns each film&apos;s genres and plot into a list of 384 numbers, called a vector.
+          Films with similar stories get vectors that point the same way.
+        </p>
+        <p className="text-white">similarity = (A · B) / (|A| × |B|)</p>
+        <p>
+          A and B are the vectors of two films. The closer the result is to 100%, the more alike they are.
+        </p>
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -595,7 +235,7 @@ async function loadWithRetry<T>(load: () => Promise<T | null>, signal: AbortSign
   return null;
 }
 
-function PlanePlaceholder({ active, failed, onRetry }: { active: boolean; failed: boolean; onRetry: () => void }) {
+function MapPlaceholder({ active, failed, onRetry }: { active: boolean; failed: boolean; onRetry: () => void }) {
   const [slow, setSlow] = useState(false);
 
   useEffect(() => {
@@ -608,21 +248,21 @@ function PlanePlaceholder({ active, failed, onRetry }: { active: boolean; failed
   }, [active, failed]);
 
   return (
-    <div role="status" className="relative w-full" style={{ height: 440 }}>
-      <div className={`absolute inset-0 bg-white/[0.02] rounded-xl ${failed ? "" : "animate-pulse"}`} />
+    <div role="status" className="relative w-full aspect-square">
+      <div className={`absolute inset-0 bg-white/[0.03] rounded-2xl ${failed ? "" : "animate-pulse"}`} />
       {(failed || slow) && (
         <div className="relative h-full flex flex-col items-center justify-center text-center px-6">
           <p className="text-sm font-semibold text-white">
             {failed ? "Couldn\u2019t load the chart" : "Waking up the server\u2026"}
           </p>
-          <p className="text-xs text-zinc-400 mt-1.5 max-w-xs leading-relaxed">
+          <p className="text-sm text-zinc-400 mt-1.5 max-w-xs leading-relaxed">
             {failed
               ? "The recommendation API isn\u2019t responding right now."
               : "The API sleeps when nobody is using it. This can take about a minute."}
           </p>
           {failed && (
             <button onClick={onRetry}
-              className="mt-4 text-xs px-4 py-2 rounded-full border border-violet-500 text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors">
+              className="mt-4 text-sm px-4 py-2 rounded-full border border-violet-500 text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors">
               Try again
             </button>
           )}
@@ -632,7 +272,7 @@ function PlanePlaceholder({ active, failed, onRetry }: { active: boolean; failed
   );
 }
 
-// ─── MathView Drawer ──────────────────────────────────────────────────────────
+// ─── Drawer ───────────────────────────────────────────────────────────────────
 
 type Props = { open: boolean; onClose: () => void };
 
@@ -664,7 +304,6 @@ export default function MathView({ open, onClose }: Props) {
     : favorites[0]?.id ?? null;
   const seedId = favSeedId ?? autoSeedId;
 
-  const favoriteIds = new Set(favorites.map((f) => f.id));
   const loading = !!seedId && loadedFor !== seedId;
   const failed = failedFor === (seedId ?? FEATURED);
 
@@ -707,22 +346,14 @@ export default function MathView({ open, onClose }: Props) {
         }`}
       />
 
-      <div className={`fixed top-0 right-0 z-[70] h-screen w-full max-w-2xl bg-zinc-950 border-l border-white/8 flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
-        open ? "translate-x-0" : "translate-x-full"
-      }`}>
-
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/8 shrink-0">
-          <div>
-            <h2 className="text-white font-bold tracking-widest uppercase text-sm">Math View</h2>
-            <p className="text-zinc-500 text-xs mt-0.5">
-              {space
-                ? `${space.items.length + 1} films · 384-dim PCA projection`
-                : "Why these recommendations?"}
-            </p>
-          </div>
+      <div role="dialog" aria-label="Math View" inert={!open}
+        className={`fixed top-0 right-0 z-[70] h-dvh w-full max-w-lg bg-zinc-950 flex flex-col transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] ${
+          open ? "translate-x-0" : "translate-x-full"
+        }`}>
+        <div className="flex items-center justify-between px-6 sm:px-10 pt-8 pb-6 shrink-0">
+          <h2 className="text-xl font-semibold text-white">How Vecna picks films</h2>
           <button onClick={onClose} aria-label="Close"
-            className="text-zinc-500 hover:text-white transition-colors">
+            className="p-2 -mr-2 text-zinc-400 hover:text-white transition-colors">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -731,128 +362,44 @@ export default function MathView({ open, onClose }: Props) {
           </button>
         </div>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5">
+        <div className="flex-1 overflow-y-auto px-6 sm:px-10 pb-12 space-y-14">
+          <Step number={1} title="Your taste"
+            text={favorites.length > 0
+              ? "How much each film you saved counts. More stars, more weight."
+              : "Save or rate a film, and it will show up here."}>
+            {favorites.length > 0 && <Taste favorites={favorites} userRatings={userRatings} />}
+          </Step>
 
-          {/* Seed selector */}
-          {favorites.length > 1 && (
-            <div className="space-y-2">
-              <p className="text-[10px] uppercase tracking-widest text-zinc-500">Projection seed</p>
-              <div className="flex flex-wrap gap-2">
-                {favorites.map((f) => (
-                  <button key={f.id}
-                    onClick={() => { setSelectedSeedId(f.id); setLoadedFor(null); setFailedFor(null); }}
-                    className={`text-xs px-3 py-1.5 rounded-full border transition-all duration-150 ${
-                      seedId === f.id
-                        ? "border-violet-500 text-violet-300 bg-violet-500/10"
-                        : "border-zinc-700 text-zinc-400 hover:border-zinc-500"
-                    }`}>
-                    {f.title}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Onboarding — 0 favorites */}
-          {favorites.length === 0 && (
-            <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.05] px-4 py-4 space-y-2">
-              <div className="flex items-start gap-3">
-                <span className="text-2xl mt-0.5">✦</span>
-                <div className="space-y-1">
-                  <p className="text-sm font-semibold text-white">No favorites yet</p>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Hover any film card and click <span className="text-violet-300">Save</span> (or give it stars) to start building your taste profile. The more films you rate, the sharper your recommendations get.
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-2 pt-1 text-[10px] text-zinc-500">
-                <div className="text-center space-y-0.5">
-                  <div className="text-violet-400 font-bold text-base">384</div>
-                  <div>dimensions per film</div>
-                </div>
-                <div className="text-center space-y-0.5">
-                  <div className="text-violet-400 font-bold text-base">4.6×</div>
-                  <div>weight for 5★ films</div>
-                </div>
-                <div className="text-center space-y-0.5">
-                  <div className="text-violet-400 font-bold text-base">4</div>
-                  <div>scoring signals</div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Cartesian plane */}
-          <div className="rounded-2xl border border-white/6 bg-white/[0.018] p-3">
+          <Step number={2} title="Closest films"
+            text="Vecna compares the stories. The closer to the center, the more alike they are.">
+            {favorites.length > 1 && (
+              <label className="flex items-center gap-3 text-sm text-zinc-400 mb-5">
+                <span className="shrink-0">Compare with</span>
+                <select value={seedId ?? ""}
+                  onChange={(e) => { setSelectedSeedId(e.target.value); setLoadedFor(null); setFailedFor(null); }}
+                  className="min-w-0 flex-1 truncate rounded-lg bg-zinc-800 px-3 py-2 text-white">
+                  {favorites.map((film) => <option key={film.id} value={film.id}>{film.title}</option>)}
+                </select>
+              </label>
+            )}
             {loading || !space ? (
-              <PlanePlaceholder active={open} failed={failed} onRetry={() => setFailedFor(null)} />
+              <MapPlaceholder active={open} failed={failed} onRetry={() => setFailedFor(null)} />
             ) : (
-              <CartesianPlane seed={space.seed} items={space.items} favoriteIds={favoriteIds} />
+              <ClosestFilms key={space.seed.id} seed={space.seed} items={space.items} />
             )}
-            {!loading && space && favorites.length === 0 && (
-              <p className="text-center text-[11px] text-zinc-600 mt-2 pb-1">
-                Exploring the vector space of a random featured film · favorite movies to see your position here
-              </p>
-            )}
-          </div>
+          </Step>
 
-          {/* Taste profile — only when there are favorites */}
-          {favorites.length > 0 && (
-            <TasteProfile favorites={favorites} userRatings={userRatings} />
-          )}
+          <Step number={3} title="Final picks" text="Four signals decide which films Vecna suggests.">
+            <Ranking w1={w1} w2={w2} onChange={(value) => {
+              setW2(value);
+              setW1(Math.round((1 - value) * 10) / 10);
+            }} />
+          </Step>
 
-          {/* Nearest movies table */}
-          {space && space.items.length > 0 && (
-            <NearestMovies seed={space.seed} items={space.items} favoriteIds={favoriteIds} />
-          )}
-
-          {/* Scoring breakdown */}
-          <ScoringBreakdown w1={w1} w2={w2} />
-
-          {/* How it works */}
-          <HowItWorks />
-
-          {/* Sliders */}
-          <div className="space-y-3">
-            <p className="text-[10px] uppercase tracking-widest text-zinc-500">Bias Weights</p>
-            <SliderRow label="Semantic Similarity" tag="w1" color="violet" value={w1}
-              onChange={(v) => {
-                const r = Math.round(v * 10) / 10;
-                setW1(r);
-                setW2(Math.round((1 - r) * 10) / 10);
-              }} />
-            <SliderRow label="Quality Rating" tag="w2" color="sky" value={w2}
-              onChange={(v) => {
-                const r = Math.round(v * 10) / 10;
-                setW2(r);
-                setW1(Math.round((1 - r) * 10) / 10);
-              }} />
-          </div>
-
+          <Formula />
         </div>
       </div>
     </>,
     document.body
-  );
-}
-
-// ─── SliderRow ────────────────────────────────────────────────────────────────
-
-function SliderRow({ label, tag, color, value, onChange }: {
-  label: string; tag: string; color: "violet" | "sky";
-  value: number; onChange: (v: number) => void;
-}) {
-  const accent = color === "violet" ? "text-violet-400" : "text-sky-400";
-  return (
-    <div>
-      <div className="flex justify-between text-xs text-zinc-400 mb-1.5">
-        <span>{label} <span className={`${accent} font-mono`}>({tag})</span></span>
-        <span className={`${accent} font-mono`}>{value.toFixed(1)}</span>
-      </div>
-      <input type="range" min={0} max={1} step={0.05} value={value}
-        onChange={(e) => onChange(parseFloat(e.target.value))}
-        className={`w-full accent-${color === "violet" ? "violet" : "sky"}-500`} />
-    </div>
   );
 }

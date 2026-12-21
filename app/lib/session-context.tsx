@@ -9,12 +9,14 @@ type SessionCtx = {
   w1:             number;
   w2:             number;
   lastAction:     { label: string } | null;
+  updating:       boolean;
   isFavorited:    (id: string) => boolean;
   toggleFavorite: (item: MediaItem) => void;
   getUserRating:  (id: string) => number;
   rateItem:       (item: MediaItem, rating: number) => void;
   setW1:          (v: number) => void;
   setW2:          (v: number) => void;
+  setUpdating:    (v: boolean) => void;
 };
 
 const SessionContext = createContext<SessionCtx>({
@@ -23,12 +25,14 @@ const SessionContext = createContext<SessionCtx>({
   w1:             0.7,
   w2:             0.3,
   lastAction:     null,
+  updating:       false,
   isFavorited:    () => false,
   toggleFavorite: () => {},
   getUserRating:  () => 0,
   rateItem:       () => {},
   setW1:          () => {},
   setW2:          () => {},
+  setUpdating:    () => {},
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -37,6 +41,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [w1, setW1State]              = useState(0.7);
   const [w2, setW2State]              = useState(0.3);
   const [lastAction, setLastAction]   = useState<{ label: string } | null>(null);
+  const [updating, setUpdating]       = useState(false);
 
   useEffect(() => {
     const favs     = sessionStorage.getItem("vecna-favorites");
@@ -100,12 +105,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         w1,
         w2,
         lastAction,
+        updating,
         isFavorited:    (id) => favorites.some((f) => f.id === id),
         toggleFavorite,
         getUserRating:  (id) => userRatings[id] ?? 0,
         rateItem,
         setW1,
         setW2,
+        setUpdating,
       }}
     >
       {children}

@@ -45,3 +45,11 @@ export function genreToSlug(genre: string): string {
 export function slugToTerm(slug: string): string {
   return slug.replace(/-/g, " ");
 }
+
+const MAX_SEEDS = 5;
+
+// The favorites that recommendations are based on: the best rated ones.
+export function pickSeeds(favorites: MediaItem[], userRatings: Record<string, number>): MediaItem[] {
+  const score = (film: MediaItem) => (userRatings[film.id] ?? 0) * 10 + (film.rating ?? 0);
+  return [...favorites].sort((a, b) => score(b) - score(a)).slice(0, MAX_SEEDS);
+}

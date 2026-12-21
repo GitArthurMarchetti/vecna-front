@@ -1,7 +1,11 @@
 <!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
 
-This project runs **Next.js 16.2.6** with **React 19.2.4** — both are post-training-cutoff versions with breaking changes. APIs, conventions, and file structure may differ from your training data. Before writing any code that touches routing, rendering, or data fetching, read the relevant guide in `node_modules/next/dist/docs/`. Heed deprecation notices.
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
 <!-- END:nextjs-agent-rules -->
 
 ---
@@ -80,9 +84,9 @@ Backend is a separate service (Java 17 / Spring Boot 4 / Docker / Render) — do
 
 **Session state** — The frontend tracks which items the user interacted with (IDs only). On each meaningful interaction the IDs are sent to the backend, which computes the average interest vector and returns recommendations. The frontend never holds or computes vectors.
 
-**Math View** — A dedicated UI mode that renders cosine similarity scores and a PCA-projected 2D scatter plot (`GET /recommendations/{id}/space`) where point distance reflects vector distance. Fed directly by the `mathMetadata` and vector-space fields in the API responses.
+**Math View** — A drawer that explains the recommendations in three steps: how much each favorite counts, a map of the closest films (`GET /recommendations/{id}/space`) and the weight of each ranking signal. On the map, distance from the center is the real cosine similarity and the direction comes from the PCA projection. The fixed weights in `MathView.tsx` must match `RecommendationService.sessionRecommend` in the backend.
 
-**Bias sliders** — The UI exposes `w1` (embedding similarity weight) and `w2` (quality rating weight). These are sent as parameters in the recommendation request. Default: `w1=0.7, w2=0.3`.
+**Bias slider** — One slider in Math View sets `w1` (embedding similarity weight) and `w2` (quality rating weight). These are sent as parameters in the recommendation request. Default: `w1=0.7, w2=0.3`.
 
 **PCA projection** — The backend reduces each item's 384-dimensional embedding to 2D coordinates (`projX`, `projY`) via PCA for Math View rendering. The frontend never receives or stores the raw high-dimensional vectors.
 
@@ -104,3 +108,11 @@ The frontend does **not** call TMDB directly. All external API calls happen in t
 - No user authentication, no cookie-based sessions, no JWT handling in the frontend.
 - Performance target: recommendation response < 300 ms end-to-end. Avoid any frontend logic that blocks rendering while waiting for the recommendation API.
 - Free-tier first: avoid third-party services that would add cost (Vercel + Supabase + Render free tiers are already chosen).
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

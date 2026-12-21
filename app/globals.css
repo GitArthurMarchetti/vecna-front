@@ -64,6 +64,61 @@ button {
   animation: row-updating 1.1s ease-in-out infinite alternate;
 }
 
+/* Lit while the recommendations are recalculated, then until Math View is opened. */
+.math-button {
+  transition: color 250ms, background-color 250ms, border-color 250ms, box-shadow 250ms;
+}
+
+.math-button[data-phase="working"],
+.math-button[data-phase="ready"] {
+  color: #fff;
+  border-color: #a78bfa;
+  background-color: rgb(139 92 246 / 0.3);
+  box-shadow: 0 0 18px rgb(139 92 246 / 0.45);
+}
+
+.math-orbit {
+  transform-origin: center;
+}
+
+[data-phase="working"] .math-orbit {
+  animation: math-orbit 1.1s linear infinite;
+}
+
+[data-phase="ready"].math-button {
+  animation: math-ready 700ms ease-out;
+}
+
+.math-menu[data-phase="working"]::after,
+.math-menu[data-phase="ready"]::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #a78bfa;
+}
+
+.math-menu[data-phase="working"]::after {
+  animation: math-dot 550ms ease-in-out infinite alternate;
+}
+
+@keyframes math-orbit {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes math-ready {
+  0%   { transform: scale(1);    box-shadow: 0 0 0 0 rgb(167 139 250 / 0.8); }
+  35%  { transform: scale(1.07); }
+  100% { transform: scale(1);    box-shadow: 0 0 18px 14px rgb(167 139 250 / 0); }
+}
+
+@keyframes math-dot {
+  to { transform: scale(1.6); opacity: 0.6; }
+}
+
 @keyframes heart-pop {
   0%   { transform: scale(0.5); }
   45%  { transform: scale(1.5); }
@@ -101,6 +156,7 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .heart-pop, .star-pop, .status-in, .row-updating { animation: none; }
+  [data-phase] .math-orbit, .math-button[data-phase], .math-menu[data-phase]::after { animation: none; }
   .heart-ring, .heart-spark { display: none; }
   .status-in-out { animation: status-out 1ms linear 3.2s forwards; }
 }

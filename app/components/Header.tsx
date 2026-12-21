@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { genreToSlug } from "@/app/lib/catalog";
 import MathView from "@/app/components/MathView";
+import MathIcon, { useMathActivity } from "@/app/components/MathIcon";
 
 const NAV_LINKS = [
   { label: "Home",   href: "/"       },
@@ -17,6 +18,8 @@ export default function Header({ genres }: { genres: string[] }) {
   const [genreOpen, setGenreOpen]       = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mathOpen, setMathOpen]         = useState(false);
+
+  const { phase, markSeen } = useMathActivity();
 
   const pathname = usePathname();
   const router   = useRouter();
@@ -60,6 +63,11 @@ export default function Header({ genres }: { genres: string[] }) {
       setSearchOpen(false);
       setSearchValue("");
     }
+  }
+
+  function openMath() {
+    setMathOpen(true);
+    markSeen();
   }
 
   function closeMobileMenu() {
@@ -153,9 +161,11 @@ export default function Header({ genres }: { genres: string[] }) {
 
           {/* Math View — hidden on mobile */}
           <button
-            onClick={() => setMathOpen(true)}
-            className="hidden md:block text-xs font-semibold tracking-widest uppercase px-4 py-1.5 rounded-full border border-violet-500/60 text-violet-400 hover:bg-violet-500/10 hover:border-violet-400 transition-all duration-200 shrink-0"
+            onClick={openMath}
+            data-phase={phase}
+            className="math-button hidden md:flex items-center gap-2 text-xs font-semibold tracking-widest uppercase pl-3 pr-4 py-1.5 rounded-full border border-violet-500/60 text-violet-400 hover:bg-violet-500/10 hover:border-violet-400 shrink-0"
           >
+            <MathIcon />
             Math View
           </button>
 
@@ -163,7 +173,8 @@ export default function Header({ genres }: { genres: string[] }) {
           <button
             onClick={() => setMobileMenuOpen((p) => !p)}
             aria-label="Menu"
-            className="md:hidden text-zinc-400 hover:text-white transition-colors duration-200"
+            data-phase={phase}
+            className="math-menu md:hidden relative text-zinc-400 hover:text-white transition-colors duration-200"
           >
             {mobileMenuOpen ? (
               <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -208,9 +219,11 @@ export default function Header({ genres }: { genres: string[] }) {
         </div>
 
         <button
-          onClick={() => { setMathOpen(true); setMobileMenuOpen(false); }}
-          className="mt-auto self-start text-xs font-semibold tracking-widest uppercase px-5 py-2 rounded-full border border-violet-500/60 text-violet-400"
+          onClick={() => { openMath(); setMobileMenuOpen(false); }}
+          data-phase={phase}
+          className="math-button flex items-center gap-2 mt-auto self-start text-xs font-semibold tracking-widest uppercase px-5 py-2 rounded-full border border-violet-500/60 text-violet-400"
         >
+          <MathIcon />
           Math View
         </button>
       </div>

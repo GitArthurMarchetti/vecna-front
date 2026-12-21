@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sessionRecommend, getRecommendations, type MediaItem, type MathMetadata } from "@/app/lib/api";
 import { useSession } from "@/app/lib/session-context";
-import { byGenre } from "@/app/lib/catalog";
+import { byGenre, pickSeeds } from "@/app/lib/catalog";
 import CatalogRow from "./CatalogRow";
 import RecommendationStatus, { type UpdateResult } from "./RecommendationStatus";
 
@@ -30,7 +30,6 @@ type Props = {
   filterType?: "MOVIE";
 };
 
-const MAX_SEEDS = 5;
 const MIN_ITEMS = 4;
 const MAX_BECAUSE_ROWS = 3;
 const RECOMMENDED_ROW_SIZE = 20;
@@ -80,7 +79,7 @@ function rankItems(items: MediaItem[], meta: MathMetadata[], w1: number, w2: num
 }
 
 export default function PersonalizedRows({ rows, defaultItems, filterType }: Props) {
-  const { favorites, userRatings, w1, w2, lastAction } = useSession();
+  const { favorites, userRatings, w1, w2, lastAction, setUpdating } = useSession();
   const [initialAction] = useState(lastAction);
 
   // Sorted/ranked items shown in rows
@@ -107,6 +106,11 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
 
   useEffect(() => { recsRef.current = recs; }, [recs]);
 
+  useEffect(() => {
+    setUpdating(updating);
+    return () => setUpdating(false);
+  }, [updating, setUpdating]);
+
   // ── Fetch from API only when favorites / userRatings change (not w1/w2) ──
   useEffect(() => {
     if (favorites.length === 0) {
@@ -126,13 +130,7 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
 
     const favIds = new Set(favorites.map((f) => f.id));
 
-    const seeds = [...favorites]
-      .sort((a, b) => {
-        const ra = (userRatings[a.id] ?? 0) * 10 + (a.rating ?? 0);
-        const rb = (userRatings[b.id] ?? 0) * 10 + (b.rating ?? 0);
-        return rb - ra;
-      })
-      .slice(0, MAX_SEEDS);
+    const seeds = pickSeeds(favorites, userRatings);
 
     const fetchPerItemFallback = async () => {
       const results = await Promise.all(seeds.map((f) => getRecommendations(f.id, 20, w1Ref.current, w2Ref.current)));

@@ -578,6 +578,60 @@ function HowItWorks() {
   );
 }
 
+// ─── Loading & Retry ──────────────────────────────────────────────────────────
+
+const RETRY_DELAY_MS = 5000;
+const MAX_ATTEMPTS = 12;
+const SLOW_AFTER_MS = 7000;
+const FEATURED = "featured";
+
+// The API sleeps when idle and takes about a minute to wake, so one failure is not final.
+async function loadWithRetry<T>(load: () => Promise<T | null>, signal: AbortSignal): Promise<T | null> {
+  for (let attempt = 1; !signal.aborted; attempt++) {
+    const result = await load();
+    if (result || attempt === MAX_ATTEMPTS) return result;
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+  }
+  return null;
+}
+
+function PlanePlaceholder({ active, failed, onRetry }: { active: boolean; failed: boolean; onRetry: () => void }) {
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    if (!active || failed) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [active, failed]);
+
+  return (
+    <div role="status" className="relative w-full" style={{ height: 440 }}>
+      <div className={`absolute inset-0 bg-white/[0.02] rounded-xl ${failed ? "" : "animate-pulse"}`} />
+      {(failed || slow) && (
+        <div className="relative h-full flex flex-col items-center justify-center text-center px-6">
+          <p className="text-sm font-semibold text-white">
+            {failed ? "Couldn\u2019t load the chart" : "Waking up the server\u2026"}
+          </p>
+          <p className="text-xs text-zinc-400 mt-1.5 max-w-xs leading-relaxed">
+            {failed
+              ? "The recommendation API isn\u2019t responding right now."
+              : "The API sleeps when nobody is using it. This can take about a minute."}
+          </p>
+          {failed && (
+            <button onClick={onRetry}
+              className="mt-4 text-xs px-4 py-2 rounded-full border border-violet-500 text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors">
+              Try again
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── MathView Drawer ──────────────────────────────────────────────────────────
 
 type Props = { open: boolean; onClose: () => void };
@@ -588,14 +642,22 @@ export default function MathView({ open, onClose }: Props) {
   const [autoSeedId, setAutoSeedId]          = useState<string | null>(null);
   const [space, setSpace]                    = useState<VectorSpaceResponse | null>(null);
   const [loadedFor, setLoadedFor]            = useState<string | null>(null);
+  const [failedFor, setFailedFor]            = useState<string | null>(null);
 
   const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
 
+  const featuredFailed = failedFor === FEATURED;
+
   useEffect(() => {
-    getFeatured().then((items) => {
-      if (items.length > 0) setAutoSeedId(items[0].id);
+    if (autoSeedId || featuredFailed) return;
+    const controller = new AbortController();
+    loadWithRetry(async () => (await getFeatured())[0] ?? null, controller.signal).then((item) => {
+      if (controller.signal.aborted) return;
+      if (item) setAutoSeedId(item.id);
+      else setFailedFor(FEATURED);
     });
-  }, []);
+    return () => controller.abort();
+  }, [autoSeedId, featuredFailed]);
 
   const favSeedId = favorites.some((f) => f.id === selectedSeedId)
     ? selectedSeedId
@@ -604,18 +666,23 @@ export default function MathView({ open, onClose }: Props) {
 
   const favoriteIds = new Set(favorites.map((f) => f.id));
   const loading = !!seedId && loadedFor !== seedId;
+  const failed = failedFor === (seedId ?? FEATURED);
 
   useEffect(() => {
     if (!seedId || !open) return;
-    if (loadedFor === seedId) return;
-    let cancelled = false;
-    getVectorSpace(seedId, 200).then((res) => {
-      if (cancelled) return;
+    if (loadedFor === seedId || failed) return;
+    const controller = new AbortController();
+    loadWithRetry(() => getVectorSpace(seedId, 200), controller.signal).then((res) => {
+      if (controller.signal.aborted) return;
+      if (!res) {
+        setFailedFor(seedId);
+        return;
+      }
       setSpace(res);
       setLoadedFor(seedId);
     });
-    return () => { cancelled = true; };
-  }, [seedId, open, loadedFor]);
+    return () => controller.abort();
+  }, [seedId, open, loadedFor, failed]);
 
   useEffect(() => {
     if (!open) return;
@@ -674,7 +741,7 @@ export default function MathView({ open, onClose }: Props) {
               <div className="flex flex-wrap gap-2">
                 {favorites.map((f) => (
                   <button key={f.id}
-                    onClick={() => { setSelectedSeedId(f.id); setLoadedFor(null); }}
+                    onClick={() => { setSelectedSeedId(f.id); setLoadedFor(null); setFailedFor(null); }}
                     className={`text-xs px-3 py-1.5 rounded-full border transition-all duration-150 ${
                       seedId === f.id
                         ? "border-violet-500 text-violet-300 bg-violet-500/10"
@@ -719,7 +786,7 @@ export default function MathView({ open, onClose }: Props) {
           {/* Cartesian plane */}
           <div className="rounded-2xl border border-white/6 bg-white/[0.018] p-3">
             {loading || !space ? (
-              <div className="w-full bg-white/[0.02] rounded-xl animate-pulse" style={{ height: 440 }} />
+              <PlanePlaceholder active={open} failed={failed} onRetry={() => setFailedFor(null)} />
             ) : (
               <CartesianPlane seed={space.seed} items={space.items} favoriteIds={favoriteIds} />
             )}

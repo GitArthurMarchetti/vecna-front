@@ -6,5 +6,5 @@ import CatalogRow from "./CatalogRow";
 export default function FavoriteRow() {
   const { favorites } = useSession();
   if (favorites.length === 0) return null;
-  return <CatalogRow title="My Favorites" items={favorites} />;
+  return <CatalogRow title="My Favorites" items={[...favorites].reverse()} animateOnMount />;
 }

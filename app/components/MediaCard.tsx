@@ -5,6 +5,7 @@ import { useSession } from "@/app/lib/session-context";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import SaveHeart from "./SaveHeart";
 
 function fallbackGradient(title: string | null | undefined): string {
   const hue = (title ?? "").split("").reduce((acc, c) => acc + c.charCodeAt(0), 0) % 360;
@@ -13,17 +14,23 @@ function fallbackGradient(title: string | null | undefined): string {
 
 function StarRating({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   const [hover, setHover] = useState(0);
+  const [pops, setPops]   = useState(0);
   return (
     <div className="flex gap-0.5">
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
-          onClick={(e) => { e.stopPropagation(); onChange(n === value ? 0 : n); }}
+          onClick={(e) => { e.stopPropagation(); setPops(pops + 1); onChange(n === value ? 0 : n); }}
+          aria-label={`Rate ${n} ${n === 1 ? "star" : "stars"}`}
           onMouseEnter={() => setHover(n)}
           onMouseLeave={() => setHover(0)}
-          className="text-lg leading-none"
+          className="text-base sm:text-lg leading-none"
         >
-          <span className={(hover || value) >= n ? "text-violet-400" : "text-zinc-600"}>★</span>
+          <span
+            key={pops}
+            className={`inline-block ${(hover || value) >= n ? "text-violet-400" : "text-zinc-600"} ${pops > 0 && n <= value ? "star-pop" : ""}`}
+            style={{ animationDelay: `${(n - 1) * 60}ms` }}
+          >★</span>
         </button>
       ))}
     </div>
@@ -78,6 +85,7 @@ function ExpandedCard({
 
   return (
     <div
+      data-expanded-card={favorited ? "favorite" : ""}
       onMouseEnter={onEnter}
       onMouseLeave={onLeave}
       style={{
@@ -94,7 +102,7 @@ function ExpandedCard({
           : `opacity ${CLOSE_MS}ms ease, transform ${CLOSE_MS}ms ${CLOSE_EASE}`,
         pointerEvents: exiting ? "none" : "auto",
       }}
-      className="rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 shadow-2xl shadow-black"
+      className={`rounded-2xl overflow-hidden bg-zinc-900 border border-white/10 ${favorited ? "favorite-glow" : "shadow-2xl shadow-black"}`}
     >
       {/* Image — shorter than original card */}
       <div
@@ -153,18 +161,13 @@ function ExpandedCard({
           <p className="text-zinc-600 text-xs italic">No description available.</p>
         )}
 
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center justify-between gap-2 pt-1">
           <button
             onClick={(e) => { e.stopPropagation(); onToggleFavorite(); }}
             className="flex items-center gap-1.5 text-xs transition-colors duration-150"
             style={{ color: favorited ? "#a78bfa" : "#71717a" }}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
-              fill={favorited ? "#a78bfa" : "none"}
-              stroke={favorited ? "#a78bfa" : "#71717a"}
-              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-            </svg>
+            <SaveHeart favorited={favorited} />
             {favorited ? "Saved" : "Save"}
           </button>
           <StarRating value={getUserRating(item.id)} onChange={(n) => rateItem(item, n)} />
@@ -226,13 +229,17 @@ export default function MediaCard({
     setExiting(false);
   }
 
-  // Close on page scroll (fixed card would drift)
+  // Close on page scroll (fixed card would drift). A scroll that leaves the card in place
+  // is the browser compensating for the My Favorites row being inserted above.
   useEffect(() => {
     if (!open) return;
-    const handler = () => closeNow();
+    const handler = () => {
+      const top = cardRef.current?.getBoundingClientRect().top;
+      if (top === undefined || !cardRect || Math.abs(top - cardRect.top) > 8) closeNow();
+    };
     window.addEventListener("scroll", handler, { passive: true });
     return () => window.removeEventListener("scroll", handler);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, cardRect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function onCardEnter() {
     clearAll();
@@ -271,7 +278,7 @@ export default function MediaCard({
         className="relative flex-shrink-0 cursor-pointer w-32 sm:w-40 md:w-48 lg:w-56"
       >
         <div
-          className="relative w-full rounded-xl overflow-hidden h-48 sm:h-56 md:h-72 lg:h-80"
+          className={`relative w-full rounded-xl overflow-hidden h-48 sm:h-56 md:h-72 lg:h-80 transition-shadow duration-500 ${favorited ? "favorite-glow" : ""}`}
           style={!item.posterUrl || imgError ? { background: fallbackGradient(item.title) } : undefined}
         >
           {item.posterUrl && !imgError && (

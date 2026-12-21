@@ -5,6 +5,7 @@ import { sessionRecommend, getRecommendations, type MediaItem, type MathMetadata
 import { useSession } from "@/app/lib/session-context";
 import { byGenre } from "@/app/lib/catalog";
 import CatalogRow from "./CatalogRow";
+import RecommendationStatus, { type UpdateResult } from "./RecommendationStatus";
 
 export type RowConfig = {
   title: string;
@@ -33,6 +34,18 @@ const MAX_SEEDS = 5;
 const MIN_ITEMS = 4;
 const MAX_BECAUSE_ROWS = 3;
 const RECOMMENDED_ROW_SIZE = 20;
+// Long enough for the update to be noticed when the API answers instantly.
+const MIN_UPDATE_MS = 700;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const MAX_CARD_WAIT_MS = 10000;
+
+// Swapping rows would unmount the favorite someone is still rating.
+async function waitForFavoriteToClose() {
+  const deadline = Date.now() + MAX_CARD_WAIT_MS;
+  while (Date.now() < deadline && document.querySelector('[data-expanded-card="favorite"]')) await wait(150);
+}
 
 // Given a recommended film, return the title of the favorite with the most genre overlap.
 function findBestReason(rec: MediaItem, favorites: MediaItem[], userRatings: Record<string, number>): string | null {
@@ -51,8 +64,24 @@ function findBestReason(rec: MediaItem, favorites: MediaItem[], userRatings: Rec
   return bestScore > 0 ? bestTitle : null;
 }
 
+// score = embedding_similarity × w1 + quality × w2
+// We approximate embedding_similarity as (1 - distance) where distance ∈ [0,1]
+function rankItems(items: MediaItem[], meta: MathMetadata[], w1: number, w2: number) {
+  const metaById = new Map(meta.map((m) => [m.id, m]));
+  const total    = w1 + w2 || 1;
+  return items
+    .map((item) => {
+      const m       = metaById.get(item.id);
+      const sim     = m ? Math.max(0, 1 - m.distance) : 0.5;
+      const quality = (item.rating ?? 5) / 10;
+      return { item, raw: sim * (w1 / total) + quality * (w2 / total) };
+    })
+    .sort((a, b) => b.raw - a.raw);
+}
+
 export default function PersonalizedRows({ rows, defaultItems, filterType }: Props) {
-  const { favorites, userRatings, w1, w2 } = useSession();
+  const { favorites, userRatings, w1, w2, lastAction } = useSession();
+  const [initialAction] = useState(lastAction);
 
   // Sorted/ranked items shown in rows
   const [recs, setRecs]           = useState<MediaItem[] | null>(null);
@@ -67,9 +96,16 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
   // Dedicated rows correlated with one specific favorite ("Because you liked X")
   const [becauseRows, setBecauseRows] = useState<BecauseRow[]>([]);
 
+  const [result, setResult] = useState<UpdateResult | null>(null);
+
+  const favKey     = favorites.map((f) => `${f.id}:${userRatings[f.id] ?? ""}`).sort().join(",");
+  const updating   = favorites.length > 0 && result?.key !== favKey;
   const lastFavKey = useRef("");
   const w1Ref      = useRef(w1);
   const w2Ref      = useRef(w2);
+  const recsRef    = useRef(recs);
+
+  useEffect(() => { recsRef.current = recs; }, [recs]);
 
   // ── Fetch from API only when favorites / userRatings change (not w1/w2) ──
   useEffect(() => {
@@ -81,10 +117,10 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
       setScoreMap({});
       setReasonMap({});
       setBecauseRows([]);
+      setResult(null);
       return;
     }
 
-    const favKey = [...favorites].map((f) => f.id).sort().join(",");
     if (favKey === lastFavKey.current) return;
     lastFavKey.current = favKey;
 
@@ -98,71 +134,84 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
       })
       .slice(0, MAX_SEEDS);
 
-    const runPerItemFallback = () => {
-      Promise.all(seeds.map((f) => getRecommendations(f.id, 20, w1Ref.current, w2Ref.current))).then((results) => {
-        const freq = new Map<string, { item: MediaItem; count: number }>();
-        for (const list of results) {
-          for (const item of list) {
-            if (favIds.has(item.id)) continue;
-            if (filterType && item.type !== filterType) continue;
-            const entry = freq.get(item.id);
-            if (entry) entry.count += 1;
-            else freq.set(item.id, { item, count: 1 });
-          }
+    const fetchPerItemFallback = async () => {
+      const results = await Promise.all(seeds.map((f) => getRecommendations(f.id, 20, w1Ref.current, w2Ref.current)));
+      const freq = new Map<string, { item: MediaItem; count: number }>();
+      for (const list of results) {
+        for (const item of list) {
+          if (favIds.has(item.id)) continue;
+          if (filterType && item.type !== filterType) continue;
+          const entry = freq.get(item.id);
+          if (entry) entry.count += 1;
+          else freq.set(item.id, { item, count: 1 });
         }
-        const sorted = Array.from(freq.values())
-          .sort((a, b) => b.count - a.count || (b.item.rating ?? 0) - (a.item.rating ?? 0))
-          .map(({ item }) => item);
-        if (sorted.length > 0) {
-          setRawItems(sorted);
-          setRawMeta([]);
-          setRecs(sorted);
-        }
+      }
+      return Array.from(freq.values())
+        .sort((a, b) => b.count - a.count || (b.item.rating ?? 0) - (a.item.rating ?? 0))
+        .map(({ item }) => item);
+    };
+
+    const fetchBecauseRows = async () => {
+      const results = await Promise.all(
+        seeds.slice(0, MAX_BECAUSE_ROWS).map(async (seed) => {
+          const items = await getRecommendations(seed.id, 20, w1Ref.current, w2Ref.current);
+          return { seed, items: items.filter((it) => it.id !== seed.id && !favIds.has(it.id)) };
+        })
+      );
+      return results
+        .filter((r) => r.items.length >= MIN_ITEMS)
+        .map((r) => ({ key: r.seed.id, seedTitle: r.seed.title, seedGenres: r.seed.genres, items: r.items }));
+    };
+
+    const update = async () => {
+      const [because, session] = await Promise.all([
+        fetchBecauseRows(),
+        sessionRecommend({
+          itemIds: seeds.map((f) => f.id),
+          userRatings,
+          w1: w1Ref.current,
+          w2: w2Ref.current,
+          limit: 80,
+          filterType,
+        }),
+        wait(MIN_UPDATE_MS),
+      ]);
+
+      let items = session.items.filter((item) => !favIds.has(item.id));
+      const fromSession = items.length > 0;
+      if (!fromSession) items = await fetchPerItemFallback();
+      await waitForFavoriteToClose();
+      if (lastFavKey.current !== favKey) return;
+
+      if (items.length === 0) {
+        setResult({ key: favKey, ok: false, newCount: 0 });
+        return;
+      }
+
+      const reasons: Record<string, string> = {};
+      for (const item of items) {
+        const reason = findBestReason(item, favorites, userRatings);
+        if (reason) reasons[item.id] = reason;
+      }
+
+      const shown = new Set((recsRef.current ?? defaultItems).slice(0, RECOMMENDED_ROW_SIZE).map((i) => i.id));
+      const ids = new Set(items.map((i) => i.id));
+      const meta = fromSession ? session.mathMetadata.filter((m) => ids.has(m.id)) : [];
+      const ranked = rankItems(items, meta, w1Ref.current, w2Ref.current);
+
+      setRawItems(items);
+      setRawMeta(meta);
+      setRecs(ranked.map(({ item }) => item));
+      setReasonMap(reasons);
+      setBecauseRows(because);
+      setResult({
+        key: favKey,
+        ok: true,
+        newCount: ranked.slice(0, RECOMMENDED_ROW_SIZE).filter(({ item }) => !shown.has(item.id)).length,
       });
     };
 
-    Promise.all(
-      seeds.slice(0, MAX_BECAUSE_ROWS).map((seed) =>
-        getRecommendations(seed.id, 20, w1Ref.current, w2Ref.current).then((items) => ({
-          seed,
-          items: items.filter((it) => it.id !== seed.id && !favIds.has(it.id)),
-        }))
-      )
-    ).then((results) => {
-      setBecauseRows(
-        results
-          .filter((r) => r.items.length >= MIN_ITEMS)
-          .map((r) => ({ key: r.seed.id, seedTitle: r.seed.title, seedGenres: r.seed.genres, items: r.items }))
-      );
-    });
-
-    sessionRecommend({
-      itemIds: seeds.map((f) => f.id),
-      userRatings,
-      w1: w1Ref.current,
-      w2: w2Ref.current,
-      limit: 80,
-      filterType,
-    }).then(({ items, mathMetadata }) => {
-      const filtered     = items.filter((item) => !favIds.has(item.id));
-      const filteredMeta = mathMetadata.filter((m) => filtered.some((i) => i.id === m.id));
-
-      if (filtered.length > 0) {
-        setRawItems(filtered);
-        setRawMeta(filteredMeta);
-        setRecs(filtered);
-
-        // "Because you liked X" — computed once per API response
-        const reasons: Record<string, string> = {};
-        for (const item of filtered) {
-          const reason = findBestReason(item, favorites, userRatings);
-          if (reason) reasons[item.id] = reason;
-        }
-        setReasonMap(reasons);
-      } else {
-        runPerItemFallback();
-      }
-    });
+    update();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [favorites, userRatings, filterType]);
 
@@ -173,20 +222,7 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
 
     if (!rawItems || rawItems.length === 0) return;
 
-    const metaById = new Map(rawMeta.map((m) => [m.id, m]));
-
-    // score = embedding_similarity × w1 + quality × w2
-    // We approximate embedding_similarity as (1 - distance) where distance ∈ [0,1]
-    const scored = rawItems.map((item) => {
-      const meta    = metaById.get(item.id);
-      const sim     = meta ? Math.max(0, 1 - meta.distance) : 0.5;
-      const quality = (item.rating ?? 5) / 10;
-      const total   = w1 + w2 || 1;
-      const raw     = sim * (w1 / total) + quality * (w2 / total);
-      return { item, raw };
-    });
-
-    scored.sort((a, b) => b.raw - a.raw);
+    const scored = rankItems(rawItems, rawMeta, w1, w2);
 
     // Normalize so best match = 1.0 (100%). The badge and threshold
     // now mean "how close to the best recommendation for you."
@@ -256,11 +292,14 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
 
   return (
     <>
+      {lastAction && lastAction !== initialAction && (
+        <RecommendationStatus action={lastAction.label} updating={updating} result={result} />
+      )}
       {orderedEntries.map((entry) => {
         if (entry.kind === "because") {
           const { key, seedTitle, items } = entry.data;
           return (
-            <CatalogRow key={`because-${key}`} title={`Because you liked ${seedTitle}`} items={items} />
+            <CatalogRow key={`because-${key}`} title={`Because you liked ${seedTitle}`} items={items} updating={updating} />
           );
         }
 
@@ -290,6 +329,7 @@ export default function PersonalizedRows({ rows, defaultItems, filterType }: Pro
             key={title}
             title={label}
             items={items}
+            updating={updating && (!terms || isPersonalizedRow)}
             scoreMap={isPersonalizedRow ? scoreMap : undefined}
             reasonMap={isPersonalizedRow ? reasonMap : undefined}
           />

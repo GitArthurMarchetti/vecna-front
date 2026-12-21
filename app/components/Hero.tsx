@@ -3,6 +3,7 @@
 import { type MediaItem } from "@/app/lib/api";
 import { useSession } from "@/app/lib/session-context";
 import Image from "next/image";
+import SaveHeart from "./SaveHeart";
 import { useCallback, useEffect, useState } from "react";
 
 const SLIDE_DURATION = 7000;
@@ -111,12 +112,7 @@ export default function Hero({ movies }: { movies: MediaItem[] }) {
               ? { borderColor: "#a78bfa", color: "#a78bfa" }
               : { borderColor: "#52525b", color: "#fff" }}
           >
-            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24"
-              fill={isFavorited(movie.id) ? "#a78bfa" : "none"}
-              stroke={isFavorited(movie.id) ? "#a78bfa" : "currentColor"}
-              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-            </svg>
+            <SaveHeart key={movie.id} favorited={isFavorited(movie.id)} size={13} />
             {isFavorited(movie.id) ? "Saved" : "Save"}
           </button>
 
